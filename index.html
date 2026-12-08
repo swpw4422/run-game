@@ -3,85 +3,77 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ทดสอบจับท่าทาง ครึ่งตัว (ขั้นที่ 1 v2)</title>
+<title>ทดสอบจับท่าทาง ครึ่งตัว (v3)</title>
 <style>
   :root { --bg:#10151c; --card:#1b2330; --text:#e8edf3; --muted:#8fa0b3; --accent:#2ec4b6; --warn:#ffb703; --bad:#ef476f; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:system-ui,"Noto Sans Thai",sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:960px; margin:0 auto; padding:12px; }
-  h1 { font-size:1.1rem; margin:4px 0 10px; }
-  .grid { display:grid; grid-template-columns:1fr; gap:12px; }
-  @media (min-width:800px){ .grid { grid-template-columns:1.2fr 1fr; } }
-  .card { background:var(--card); border-radius:12px; padding:12px; }
+  main { max-width:760px; margin:0 auto; padding:10px; }
+  h1 { font-size:1.05rem; margin:2px 0 8px; }
+  .card { background:var(--card); border-radius:12px; padding:10px; margin-bottom:10px; }
   .stage { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:10px; overflow:hidden; }
   .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
   .stage.mini video { opacity:0; }
-  .stage.mini canvas { inset:auto; top:8px; right:8px; width:34%; height:auto; background:rgba(255,255,255,.08); border:1px solid #33415c; border-radius:8px; }
-  .banner { position:absolute; left:0; right:0; bottom:0; padding:8px; text-align:center; font-weight:700; background:rgba(0,0,0,.6); }
-  button { font:inherit; padding:10px 14px; border:0; border-radius:8px; background:var(--accent); color:#06231f; font-weight:700; cursor:pointer; }
+  .stage.mini canvas { inset:auto; top:8px; right:8px; width:46%; height:auto; background:rgba(255,255,255,.08); border:1px solid #33415c; border-radius:8px; }
+  .banner { position:absolute; left:6px; top:6px; max-width:50%; padding:6px 8px; font-size:.85rem; font-weight:700; background:rgba(0,0,0,.65); border-radius:8px; }
+  .hud { position:absolute; left:0; right:0; bottom:0; padding:6px; background:rgba(0,0,0,.6); font-size:.78rem; font-variant-numeric:tabular-nums; }
+  .hud .hrow { color:#cfd8e3; margin-bottom:4px; line-height:1.35; }
+  .pills { display:grid; gap:4px; margin-bottom:4px; }
+  .pills.three { grid-template-columns:repeat(3,1fr); }
+  .pills.two { grid-template-columns:repeat(2,1fr); }
+  .pills span { text-align:center; padding:6px 2px; border-radius:6px; background:#26303f; color:var(--muted); font-weight:700; }
+  .pills span.on { background:var(--accent); color:#06231f; }
+  .pills.two span.on { background:var(--warn); color:#3a2900; }
+  .cnt { font-weight:700; color:var(--text); }
+  button { font:inherit; padding:9px 12px; border:0; border-radius:8px; background:var(--accent); color:#06231f; font-weight:700; cursor:pointer; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   button.alt { background:#33415c; color:var(--text); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .lanes { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
-  .acts { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:10px; }
-  .lane, .act { text-align:center; padding:12px 4px; border-radius:8px; background:#26303f; color:var(--muted); font-weight:700; }
-  .lane.on { background:var(--accent); color:#06231f; }
-  .act.on { background:var(--warn); color:#3a2900; }
-  .stats { font-variant-numeric:tabular-nums; color:var(--muted); font-size:.9rem; line-height:1.7; }
-  .stats b { color:var(--text); }
-  label { display:block; margin-top:8px; font-size:.9rem; color:var(--muted); }
-  input[type=range] { width:100%; }
-  #status { margin-top:10px; font-size:.9rem; color:var(--muted); min-height:1.3em; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  #status { margin-top:8px; font-size:.88rem; color:var(--muted); min-height:1.3em; }
   #status.err { color:var(--bad); }
-  .hint { font-size:.85rem; color:var(--muted); margin-top:8px; line-height:1.5; }
+  .hint { font-size:.83rem; color:var(--muted); margin-top:6px; line-height:1.5; }
+  label { display:block; margin-top:8px; font-size:.88rem; color:var(--muted); }
+  input[type=range] { width:100%; }
 </style>
 </head>
 <body>
 <main>
-  <h1>ทดสอบจับท่าทางครึ่งตัว — ขั้นที่ 1 v2 (ยังไม่ใช่ตัวเกม)</h1>
-  <div class="grid">
-    <div class="card">
-      <div class="stage" id="stage">
-        <video id="video" playsinline muted></video>
-        <canvas id="overlay"></canvas>
-        <div id="banner" class="banner" hidden></div>
+  <h1>ทดสอบจับท่าทางครึ่งตัว — v3 (ยังไม่ใช่ตัวเกม)</h1>
+  <div class="card">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div id="banner" class="banner" hidden></div>
+      <div class="hud">
+        <div class="hrow" id="hStat">FPS - · - ms · -</div>
+        <div class="hrow" id="hNum">ยังไม่มีข้อมูล</div>
+        <div class="pills three"><span id="laneL">ซ้าย</span><span id="laneC">กลาง</span><span id="laneR">ขวา</span></div>
+        <div class="pills two"><span id="actUp">ยกมือสองข้าง (กระโดด)</span><span id="actDuck">ก้ม</span></div>
+        <div class="hrow">จำนวนครั้งที่ตรวจเจอ: <span class="cnt" id="hCnt">ซ้าย 0 · ขวา 0 · ยกมือ 0 · ก้ม 0</span></div>
       </div>
-      <div class="row">
-        <button id="startBtn">1) เปิดกล้อง</button>
-        <button id="calBtn" class="alt" disabled>2) ปรับเทียบท่ายืน</button>
-        <button id="miniBtn" class="alt" disabled>โหมดมุมจอ</button>
-        <button id="stopBtn" class="alt" disabled>หยุด</button>
-      </div>
-      <div id="status"></div>
-      <div class="hint">วิธีใช้: ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่ครบ → กด "ปรับเทียบ" แล้วยืนตรง แขนข้างลำตัว นิ่งๆ จนเสร็จ → ลอง เอียง/ก้าวซ้ายขวา, ยกมือสองข้างให้สูงกว่าหัว, ก้มหัวลงมาให้ถึงระดับไหล่เดิม → กด "โหมดมุมจอ" เพื่อดูแบบที่จะใช้ในเกมจริง (ไม่โชว์ภาพกล้อง เหลือแค่โครงกระดูกเล็กๆ)</div>
     </div>
+    <div class="row">
+      <button id="startBtn">1) เปิดกล้อง</button>
+      <button id="calBtn" class="alt" disabled>ปรับเทียบใหม่</button>
+      <button id="resetBtn" class="alt" disabled>เริ่มรอบทดสอบ (ล้างตัวนับ)</button>
+      <button id="miniBtn" class="alt" disabled>โหมดมุมจอ</button>
+      <button id="stopBtn" class="alt" disabled>หยุด</button>
+    </div>
+    <div id="status"></div>
+    <div class="hint">วิธีใช้: กด "เปิดกล้อง" → ระบบนับถอยหลัง 5 วินาทีเพื่อปรับเทียบอัตโนมัติ ให้ไปยืนที่ตำแหน่งเล่นจริง (ห่างกล้องประมาณ 1 เมตร) ยืนตรง แขนข้างลำตัว → เมื่อปรับเทียบเสร็จ กด "เริ่มรอบทดสอบ" แล้วทำ ซ้าย 3 · ขวา 3 · ยกมือ 3 · ก้ม 3 แล้วดูตัวนับ ถ้าขยับที่ยืนให้กด "ปรับเทียบใหม่"</div>
+  </div>
 
-    <div class="card">
-      <div class="lanes">
-        <div class="lane" id="laneL">ซ้าย</div>
-        <div class="lane" id="laneC">กลาง</div>
-        <div class="lane" id="laneR">ขวา</div>
-      </div>
-      <div class="acts">
-        <div class="act" id="actUp">ยกมือสองข้าง (กระโดด)</div>
-        <div class="act" id="actDuck">ก้ม</div>
-      </div>
-      <div class="stats">
-        ซ้าย/ขวา (dx): <b id="vDx">-</b> &nbsp; ยกมือ (up): <b id="vUp">-</b> &nbsp; ก้ม (drop): <b id="vDrop">-</b><br>
-        ความกว้างไหล่ในเฟรม: <b id="vSw">-</b> &nbsp; ระยะเทียบตอนปรับเทียบ: <b id="vDist">-</b><br>
-        FPS: <b id="vFps">-</b> &nbsp; เวลาต่อเฟรม: <b id="vMs">-</b> ms &nbsp; โหมด: <b id="vDel">-</b>
-      </div>
-      <label>เกณฑ์เปลี่ยนเลน: <b id="oLane"></b>
-        <input type="range" id="thLane" min="0.10" max="1.00" step="0.01" value="0.35">
-      </label>
-      <label>เกณฑ์ยกมือ (ข้อมือสูงกว่าจมูกกี่เท่าของความกว้างไหล่): <b id="oUp"></b>
-        <input type="range" id="thUp" min="0.00" max="1.00" step="0.01" value="0.15">
-      </label>
-      <label>เกณฑ์ก้ม (1.00 = จมูกลงมาถึงระดับไหล่ตอนปรับเทียบ): <b id="oDuck"></b>
-        <input type="range" id="thDuck" min="0.30" max="1.50" step="0.01" value="0.80">
-      </label>
-      <div class="hint">ค่าเกณฑ์ปรับได้ตามหน้างาน ถ้าตอบสนองไวหรือช้าไปให้เลื่อนสไลเดอร์แล้วจดค่าที่พอดีไว้</div>
-    </div>
+  <div class="card">
+    <label>เกณฑ์เปลี่ยนเลน: <b id="oLane"></b>
+      <input type="range" id="thLane" min="0.10" max="1.00" step="0.01" value="0.30">
+    </label>
+    <label>เกณฑ์ยกมือ (ข้อมือสูงกว่าจมูกกี่เท่าของความกว้างไหล่): <b id="oUp"></b>
+      <input type="range" id="thUp" min="0.00" max="1.00" step="0.01" value="0.15">
+    </label>
+    <label>เกณฑ์ก้ม (1.00 = จมูกลงมาถึงระดับไหล่ตอนปรับเทียบ): <b id="oDuck"></b>
+      <input type="range" id="thDuck" min="0.30" max="1.50" step="0.01" value="0.80">
+    </label>
+    <div class="hint">ถ้าก้มไม่ติด ให้ปรับเทียบใหม่ที่ตำแหน่งยืนจริงก่อน แล้วค่อยลดเกณฑ์ก้ม</div>
   </div>
 </main>
 
@@ -93,12 +85,14 @@ const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/p
 
 const $ = id => document.getElementById(id);
 const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d"), stage = $("stage");
-const startBtn = $("startBtn"), calBtn = $("calBtn"), miniBtn = $("miniBtn"), stopBtn = $("stopBtn");
+const startBtn = $("startBtn"), calBtn = $("calBtn"), resetBtn = $("resetBtn"), miniBtn = $("miniBtn"), stopBtn = $("stopBtn");
 
 let landmarker = null, stream = null, running = false, lastVideoTime = -1, delegateName = "-";
 let inferMs = 0, fpsCount = 0, fpsStamp = 0, fpsValue = 0;
-let calState = "idle", calStart = 0, calS = [], base = null;
+let calState = "idle", calStart = 0, calSecs = 3, calS = [], base = null;
 let smDx = 0, smDrop = 0, upFrames = 0, upAt = -1e9, duckAt = -1e9;
+let laneState = "C", prevUp = false, prevDuck = false;
+const cnt = { L: 0, R: 0, UP: 0, DUCK: 0 };
 
 const val = id => parseFloat($(id).value);
 for (const [id, out] of [["thLane","oLane"],["thUp","oUp"],["thDuck","oDuck"]]) {
@@ -113,6 +107,8 @@ const ar = () => video.videoWidth / video.videoHeight;
 function setStatus(msg, err = false) { const el = $("status"); el.textContent = msg; el.className = err ? "err" : ""; }
 function banner(msg) { const b = $("banner"); if (msg) { b.textContent = msg; b.hidden = false; } else b.hidden = true; }
 function setOn(id, on) { $(id).classList.toggle("on", on); }
+function showCnt() { $("hCnt").textContent = `ซ้าย ${cnt.L} · ขวา ${cnt.R} · ยกมือ ${cnt.UP} · ก้ม ${cnt.DUCK}`; }
+function resetCnt() { cnt.L = cnt.R = cnt.UP = cnt.DUCK = 0; showCnt(); }
 
 async function start() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -133,10 +129,11 @@ async function start() {
   canvas.width = video.videoWidth; canvas.height = video.videoHeight;
   stage.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
   canvas.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
-  $("vDel").textContent = delegateName;
   running = true; lastVideoTime = -1; fpsStamp = performance.now(); fpsCount = 0;
-  calBtn.disabled = miniBtn.disabled = stopBtn.disabled = false;
-  setStatus("กล้องทำงานแล้ว กด \"ปรับเทียบท่ายืน\"");
+  calBtn.disabled = resetBtn.disabled = miniBtn.disabled = stopBtn.disabled = false;
+  resetCnt(); laneState = "C"; base = null;
+  calState = "countdown"; calSecs = 5; calStart = performance.now();   // ปรับเทียบอัตโนมัติ
+  setStatus("กล้องทำงานแล้ว ไปยืนที่ตำแหน่งเล่นจริงระหว่างนับถอยหลัง");
   requestAnimationFrame(loop);
 }
 
@@ -145,11 +142,12 @@ function stop() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; video.srcObject = null; ctx.clearRect(0, 0, canvas.width, canvas.height);
   base = null; calState = "idle"; banner("");
-  startBtn.disabled = false; calBtn.disabled = miniBtn.disabled = stopBtn.disabled = true;
+  startBtn.disabled = false; calBtn.disabled = resetBtn.disabled = miniBtn.disabled = stopBtn.disabled = true;
   setStatus("หยุดแล้ว");
 }
 
-calBtn.addEventListener("click", () => { calState = "countdown"; calStart = performance.now(); calS = []; base = null; });
+calBtn.addEventListener("click", () => { calState = "countdown"; calSecs = 3; calStart = performance.now(); calS = []; base = null; laneState = "C"; });
+resetBtn.addEventListener("click", resetCnt);
 miniBtn.addEventListener("click", () => {
   const m = stage.classList.toggle("mini");
   miniBtn.textContent = m ? "โหมดเห็นกล้อง" : "โหมดมุมจอ";
@@ -167,14 +165,12 @@ function loop() {
     fpsCount++;
     if (t1 - fpsStamp >= 1000) { fpsValue = fpsCount * 1000 / (t1 - fpsStamp); fpsCount = 0; fpsStamp = t1; }
     if (res) handle(res, t1);
-    $("vFps").textContent = fpsValue ? fpsValue.toFixed(1) : "-";
-    $("vMs").textContent = inferMs.toFixed(0);
+    $("hStat").textContent = `FPS ${fpsValue ? fpsValue.toFixed(1) : "-"} · ${inferMs.toFixed(0)} ms · ${delegateName}`;
   }
   requestAnimationFrame(loop);
 }
 
-// เลือกคนที่ไหล่กว้างที่สุดในภาพ (ใกล้กล้องที่สุด)
-function pick(res) {
+function pick(res) {            // คนที่ไหล่กว้างที่สุด = ใกล้กล้องที่สุด
   let best = null, bw = 0;
   for (const L of res.landmarks || []) {
     if (![0, 11, 12].every(i => (L[i].visibility ?? 1) > 0.5)) continue;
@@ -187,7 +183,7 @@ function pick(res) {
 function draw(L) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!L) return;
-  const W = canvas.width, H = canvas.height, lw = W / 60;
+  const W = canvas.width, H = canvas.height, lw = W / 55;
   ctx.lineWidth = lw; ctx.strokeStyle = "#2ec4b6"; ctx.lineCap = "round";
   for (const [a, b] of BONES) {
     if ((L[a].visibility ?? 1) < 0.4 || (L[b].visibility ?? 1) < 0.4) continue;
@@ -208,30 +204,29 @@ function feat(L, sw) {
 function handle(res, now) {
   const p = pick(res);
   draw(p ? p.L : null);
-  if (!p) { banner("ไม่เห็นหัวและไหล่ครบ ให้ปรับตำแหน่งให้เห็นหัวและไหล่ในเฟรม"); return; }
+  if (!p) { banner("ไม่เห็นหัวและไหล่ครบ"); return; }
   const L = p.L, f = feat(L, p.sw);
-  $("vSw").textContent = (f.sw / ar() * 100).toFixed(0) + "% ของความกว้างภาพ";
+  const swPct = (f.sw / ar() * 100).toFixed(0) + "%";
 
   if (calState === "countdown") {
-    const left = 3 - (now - calStart) / 1000;
-    if (left > 0) { banner("ยืนตรง แขนข้างลำตัว นิ่งๆ นับถอยหลัง " + Math.ceil(left)); return; }
+    const left = calSecs - (now - calStart) / 1000;
+    if (left > 0) { banner("ยืนตรง แขนข้างลำตัว นิ่งๆ " + Math.ceil(left)); $("hNum").textContent = "ไหล่ " + swPct; return; }
     calState = "sampling"; calStart = now; calS = [];
   }
   if (calState === "sampling") {
     if (now - calStart < 1200) { calS.push(f); banner("กำลังเก็บค่ายืนตรง..."); return; }
     calState = "idle";
     const n = calS.length, avg = k => calS.reduce((s, q) => s + q[k], 0) / n;
-    if (n < 5 || avg("shY") - avg("noseY") < 0.02) { banner(""); setStatus("ปรับเทียบไม่สำเร็จ ลองใหม่ให้เห็นหัวและไหล่ชัดเจน", true); return; }
+    if (n < 5 || avg("shY") - avg("noseY") < 0.02) { banner("ปรับเทียบไม่สำเร็จ กด \"ปรับเทียบใหม่\""); return; }
     base = { bx: avg("bx"), noseY: avg("noseY"), shY: avg("shY"), sw: avg("sw") };
-    smDx = 0; smDrop = 0; upFrames = 0;
-    setStatus("ปรับเทียบเสร็จแล้ว ลองเอียง/ก้าวข้าง ยกมือสองข้าง และก้มหัวได้เลย");
+    smDx = 0; smDrop = 0; upFrames = 0; laneState = "C";
+    setStatus("ปรับเทียบเสร็จแล้ว กด \"เริ่มรอบทดสอบ\" แล้วทำ ซ้าย 3 · ขวา 3 · ยกมือ 3 · ก้ม 3");
   }
-  banner(base ? "" : "ยังไม่ได้ปรับเทียบ กดปุ่ม \"ปรับเทียบท่ายืน\"");
-  if (!base) return;
+  if (!base) { banner("ยังไม่ได้ปรับเทียบ กด \"ปรับเทียบใหม่\""); return; }
+  banner("");
 
   const ratio = f.sw / base.sw;
-  $("vDist").textContent = ratio > 1.25 ? "ใกล้ไป ถอยหลังนิดหนึ่ง" : ratio < 0.8 ? "ไกลไป เข้ามาอีกนิด" : "พอดี";
-
+  const dist = ratio > 1.25 ? "ใกล้ไป ถอยหลัง" : ratio < 0.8 ? "ไกลไป เข้ามา" : "ระยะพอดี";
   const dx = (f.bx - base.bx) / base.sw;
   const drop = (f.noseY - base.noseY) / (base.shY - base.noseY);
   smDx = smDx * 0.5 + dx * 0.5;
@@ -239,17 +234,24 @@ function handle(res, now) {
   const wOk = (L[15].visibility ?? 1) > 0.3 && (L[16].visibility ?? 1) > 0.3;
   const up = wOk ? Math.min((L[0].y - L[15].y) / f.sw, (L[0].y - L[16].y) / f.sw) : -9;
   upFrames = up > val("thUp") ? upFrames + 1 : 0;
+  $("hNum").textContent = `dx ${smDx.toFixed(2)} · up ${wOk ? up.toFixed(2) : "ไม่เห็นมือ"} · drop ${smDrop.toFixed(2)} · ไหล่ ${swPct} · ${dist}`;
 
-  $("vDx").textContent = smDx.toFixed(2);
-  $("vUp").textContent = wOk ? up.toFixed(2) : "ไม่เห็นข้อมือ";
-  $("vDrop").textContent = smDrop.toFixed(2);
+  // เลน (มี hysteresis กันไฟกระพริบ): เข้าเลนที่เกณฑ์เต็ม ออกที่ 60% ของเกณฑ์
+  const t = val("thLane"), prevLane = laneState;
+  if (laneState === "C") { if (smDx < -t) laneState = "L"; else if (smDx > t) laneState = "R"; }
+  else if (laneState === "L") { if (smDx > -t * 0.6) laneState = "C"; }
+  else if (smDx < t * 0.6) laneState = "C";
+  if (laneState !== prevLane && laneState !== "C") cnt[laneState]++;
+  setOn("laneL", laneState === "L"); setOn("laneR", laneState === "R"); setOn("laneC", laneState === "C");
 
-  const left = smDx < -val("thLane"), right = smDx > val("thLane");
-  setOn("laneL", left); setOn("laneR", right); setOn("laneC", !left && !right);
   if (upFrames >= 2) upAt = now;
   if (smDrop > val("thDuck")) duckAt = now;
-  setOn("actUp", now - upAt < 350);
-  setOn("actDuck", now - duckAt < 350);
+  const upOn = now - upAt < 350, duckOn = now - duckAt < 350;
+  if (upOn && !prevUp) cnt.UP++;
+  if (duckOn && !prevDuck) cnt.DUCK++;
+  prevUp = upOn; prevDuck = duckOn;
+  setOn("actUp", upOn); setOn("actDuck", duckOn);
+  showCnt();
 }
 
 startBtn.addEventListener("click", start);
