@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ทดสอบจับท่าทาง (ขั้นที่ 1)</title>
+<style>
+  :root { --bg:#10151c; --card:#1b2330; --text:#e8edf3; --muted:#8fa0b3; --accent:#2ec4b6; --warn:#ffb703; --bad:#ef476f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Noto Sans Thai", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:12px; }
+  h1 { font-size:1.15rem; margin:4px 0 10px; }
+  .grid { display:grid; grid-template-columns: 1fr; gap:12px; }
+  @media (min-width:800px){ .grid { grid-template-columns: 1.2fr 1fr; } }
+  .card { background:var(--card); border-radius:12px; padding:12px; }
+  .stage { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:10px; overflow:hidden; }
+  .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  .overlay-msg { position:absolute; left:0; right:0; top:0; padding:8px; text-align:center; font-weight:700; background:rgba(0,0,0,.55); }
+  button { font:inherit; padding:10px 14px; border:0; border-radius:8px; background:var(--accent); color:#06231f; font-weight:700; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.alt { background:#33415c; color:var(--text); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .lanes { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:6px 0 10px; }
+  .lane { text-align:center; padding:14px 4px; border-radius:8px; background:#26303f; color:var(--muted); font-weight:700; }
+  .lane.on { background:var(--accent); color:#06231f; }
+  .acts { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:10px; }
+  .act { text-align:center; padding:12px 4px; border-radius:8px; background:#26303f; color:var(--muted); font-weight:700; }
+  .act.on { background:var(--warn); color:#3a2900; }
+  .stats { font-variant-numeric: tabular-nums; color:var(--muted); font-size:.9rem; line-height:1.6; }
+  .stats b { color:var(--text); }
+  label { display:block; margin-top:8px; font-size:.9rem; color:var(--muted); }
+  input[type=range] { width:100%; }
+  #status { margin-top:10px; font-size:.9rem; color:var(--muted); min-height:1.3em; }
+  #status.err { color:var(--bad); }
+  .hint { font-size:.85rem; color:var(--muted); margin-top:8px; line-height:1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ทดสอบจับท่าทาง — ขั้นที่ 1 (ยังไม่ใช่ตัวเกม)</h1>
+  <div class="grid">
+    <div class="card">
+      <div class="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="banner" class="overlay-msg" hidden></div>
+      </div>
+      <div class="row">
+        <button id="startBtn">1) เปิดกล้อง</button>
+        <button id="calBtn" class="alt" disabled>2) ปรับเทียบท่ายืน</button>
+        <button id="stopBtn" class="alt" disabled>หยุด</button>
+      </div>
+      <div id="status"></div>
+      <div class="hint">วิธีใช้: กด "เปิดกล้อง" → ถอยให้เห็นตั้งแต่หัวถึงสะโพกอย่างน้อย → กด "ปรับเทียบ" แล้วยืนตรงนิ่งๆ ระหว่างนับถอยหลัง → ลองเอียงตัว/ก้าวซ้ายขวา กระโดด และย่อตัว</div>
+    </div>
+
+    <div class="card">
+      <div class="lanes">
+        <div class="lane" id="laneL">ซ้าย</div>
+        <div class="lane" id="laneC">กลาง</div>
+        <div class="lane" id="laneR">ขวา</div>
+      </div>
+      <div class="acts">
+        <div class="act" id="actJump">กระโดด</div>
+        <div class="act" id="actSquat">ย่อตัว</div>
+      </div>
+      <div class="stats">
+        ซ้าย/ขวา (dx): <b id="vDx">-</b> &nbsp; ขึ้น/ลง (dy): <b id="vDy">-</b><br>
+        FPS การตรวจจับ: <b id="vFps">-</b> &nbsp; เวลาประมวลผลต่อเฟรม: <b id="vMs">-</b> ms<br>
+        โหมดประมวลผล: <b id="vDel">-</b>
+      </div>
+      <label>เกณฑ์เปลี่ยนเลน (ซ้าย/ขวา): <b id="oLane"></b>
+        <input type="range" id="thLane" min="0.10" max="0.80" step="0.01" value="0.35">
+      </label>
+      <label>เกณฑ์กระโดด: <b id="oJump"></b>
+        <input type="range" id="thJump" min="0.05" max="0.60" step="0.01" value="0.25">
+      </label>
+      <label>เกณฑ์ย่อตัว: <b id="oSquat"></b>
+        <input type="range" id="thSquat" min="0.10" max="0.80" step="0.01" value="0.30">
+      </label>
+      <div class="hint">ค่าเกณฑ์วัดเป็นสัดส่วนของความยาวลำตัว (ไหล่ถึงสะโพก) จึงใช้ได้กับคนตัวสูงต่ำต่างกัน ปรับสไลเดอร์จนตอบสนองพอดี แล้วจดค่าไว้</div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
+const startBtn = $("startBtn"), calBtn = $("calBtn"), stopBtn = $("stopBtn");
+
+let landmarker = null, stream = null, running = false;
+let lastVideoTime = -1, delegateName = "-";
+let inferMs = 0, fpsCount = 0, fpsStamp = performance.now(), fpsValue = 0;
+
+// calibration: idle | countdown | sampling
+let calState = "idle", calStart = 0, calSamples = [], base = null;
+let sm = { dx: 0, dy: 0 }, jumpAt = -1e9, squatAt = -1e9;
+
+const th = {
+  lane:  () => parseFloat($("thLane").value),
+  jump:  () => parseFloat($("thJump").value),
+  squat: () => parseFloat($("thSquat").value),
+};
+for (const [id, out] of [["thLane","oLane"],["thJump","oJump"],["thSquat","oSquat"]]) {
+  const upd = () => { $(out).textContent = parseFloat($(id).value).toFixed(2); };
+  $(id).addEventListener("input", upd); upd();
+}
+
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+
+function setStatus(msg, isErr = false) {
+  const el = $("status"); el.textContent = msg; el.className = isErr ? "err" : "";
+}
+function banner(msg) {
+  const b = $("banner");
+  if (msg) { b.textContent = msg; b.hidden = false; } else { b.hidden = true; }
+}
+
+async function start() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus("เบราว์เซอร์นี้เปิดกล้องไม่ได้ในหน้านี้ ต้องเปิดผ่าน https:// (เช่น GitHub Pages) หรือ localhost", true);
+    return;
+  }
+  startBtn.disabled = true;
+  setStatus("กำลังโหลดโมเดลจับท่าทาง (ต้องมีอินเทอร์เน็ต)...");
+  try {
+    const fileset = await FilesetResolver.forVisionTasks(WASM);
+    const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numPoses: 1 });
+    try {
+      landmarker = await PoseLandmarker.createFromOptions(fileset, opts("GPU"));
+      delegateName = "GPU";
+    } catch (e) {
+      landmarker = await PoseLandmarker.createFromOptions(fileset, opts("CPU"));
+      delegateName = "CPU";
+    }
+  } catch (e) {
+    setStatus("โหลดโมเดลไม่สำเร็จ: " + e.message, true);
+    startBtn.disabled = false;
+    return;
+  }
+  setStatus("กำลังขอสิทธิ์เปิดกล้อง...");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+  } catch (e) {
+    setStatus("เปิดกล้องไม่ได้: " + e.name + " — " + e.message, true);
+    startBtn.disabled = false;
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  $("vDel").textContent = delegateName;
+  running = true; lastVideoTime = -1; fpsStamp = performance.now(); fpsCount = 0;
+  calBtn.disabled = false; stopBtn.disabled = false;
+  setStatus("กล้องทำงานแล้ว กด \"ปรับเทียบท่ายืน\" เพื่อเริ่มวัด");
+  requestAnimationFrame(loop);
+}
+
+function stop() {
+  running = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  base = null; calState = "idle"; banner("");
+  startBtn.disabled = false; calBtn.disabled = true; stopBtn.disabled = true;
+  setStatus("หยุดแล้ว");
+}
+
+function startCalibration() {
+  calState = "countdown"; calStart = performance.now(); calSamples = []; base = null;
+}
+
+function loop() {
+  if (!running) return;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const t0 = performance.now();
+    let res = null;
+    try { res = landmarker.detectForVideo(video, t0); }
+    catch (e) { setStatus("ตรวจจับผิดพลาด: " + e.message, true); }
+    const t1 = performance.now();
+    inferMs = inferMs ? inferMs * 0.9 + (t1 - t0) * 0.1 : (t1 - t0);
+    fpsCount++;
+    if (t1 - fpsStamp >= 1000) { fpsValue = fpsCount * 1000 / (t1 - fpsStamp); fpsCount = 0; fpsStamp = t1; }
+    if (res) handle(res, t1);
+    $("vFps").textContent = fpsValue ? fpsValue.toFixed(1) : "-";
+    $("vMs").textContent = inferMs.toFixed(0);
+  }
+  requestAnimationFrame(loop);
+}
+
+function draw(L) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!L) return;
+  const W = canvas.width, H = canvas.height;
+  ctx.lineWidth = 4; ctx.strokeStyle = "#2ec4b6";
+  for (const [a, b] of BONES) {
+    if ((L[a].visibility ?? 1) < 0.4 || (L[b].visibility ?? 1) < 0.4) continue;
+    ctx.beginPath(); ctx.moveTo(L[a].x * W, L[a].y * H); ctx.lineTo(L[b].x * W, L[b].y * H); ctx.stroke();
+  }
+  ctx.fillStyle = "#ffb703";
+  for (const i of [0,11,12,13,14,15,16,23,24,25,26,27,28]) {
+    if ((L[i].visibility ?? 1) < 0.4) continue;
+    ctx.beginPath(); ctx.arc(L[i].x * W, L[i].y * H, 5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function setOn(id, on) { $(id).classList.toggle("on", on); }
+
+function handle(res, now) {
+  const L = res.landmarks && res.landmarks[0];
+  draw(L);
+  if (!L) { banner("ไม่พบตัวคน"); return; }
+  const torsoOk = [11,12,23,24].every(i => (L[i].visibility ?? 1) > 0.5);
+  if (!torsoOk) { banner("ไม่เห็นลำตัวครบ (ไหล่-สะโพก) ให้ถอยหรือปรับกล้อง"); return; }
+
+  const sx = (L[11].x + L[12].x) / 2, sy = (L[11].y + L[12].y) / 2;
+  const hx = (L[23].x + L[24].x) / 2, hy = (L[23].y + L[24].y) / 2;
+  const torso = Math.hypot(sx - hx, sy - hy);
+  if (torso < 0.03) { banner("ตัวเล็กเกินไป ให้เข้าใกล้กล้องขึ้น"); return; }
+  const cx = 1 - (sx + hx) / 2;       // กลับซ้าย-ขวาให้ตรงกับภาพกระจก
+  const cur = { cx, sy };
+
+  if (calState === "countdown") {
+    const left = 3 - (now - calStart) / 1000;
+    if (left > 0) { banner("ยืนตรงนิ่งๆ แล้วนับถอยหลัง " + Math.ceil(left)); return; }
+    calState = "sampling"; calStart = now; calSamples = [];
+  }
+  if (calState === "sampling") {
+    if (now - calStart < 1200) { calSamples.push(cur); banner("กำลังเก็บค่ายืนตรง..."); return; }
+    const n = calSamples.length;
+    if (n < 5) { calState = "idle"; banner(""); setStatus("เก็บค่าได้น้อยเกินไป ลองปรับเทียบใหม่", true); return; }
+    base = { cx: calSamples.reduce((s, p) => s + p.cx, 0) / n, sy: calSamples.reduce((s, p) => s + p.sy, 0) / n };
+    calState = "idle"; sm = { dx: 0, dy: 0 };
+    setStatus("ปรับเทียบเสร็จแล้ว ลองเอียง/ก้าวข้าง กระโดด และย่อตัวได้เลย");
+  }
+  banner(base ? "" : "ยังไม่ได้ปรับเทียบ กดปุ่ม \"ปรับเทียบท่ายืน\"");
+  if (!base) return;
+
+  const dx = (cur.cx - base.cx) / torso;   // ลบ = ไปทางซ้ายของผู้เล่น (ซ้ายบนจอกระจก)
+  const dy = (base.sy - cur.sy) / torso;   // บวก = ตัวสูงขึ้น
+  sm.dx = sm.dx * 0.5 + dx * 0.5;
+  sm.dy = sm.dy * 0.5 + dy * 0.5;
+  $("vDx").textContent = sm.dx.toFixed(2);
+  $("vDy").textContent = sm.dy.toFixed(2);
+
+  const left = sm.dx < -th.lane(), right = sm.dx > th.lane();
+  setOn("laneL", left); setOn("laneR", right); setOn("laneC", !left && !right);
+
+  if (sm.dy > th.jump())  jumpAt = now;
+  if (sm.dy < -th.squat()) squatAt = now;
+  setOn("actJump",  now - jumpAt  < 350);
+  setOn("actSquat", now - squatAt < 350);
+}
+
+startBtn.addEventListener("click", start);
+calBtn.addEventListener("click", startCalibration);
+stopBtn.addEventListener("click", stop);
+</script>
+</body>
+</html>
