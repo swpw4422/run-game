@@ -10,7 +10,8 @@ html,body{margin:0;height:100%;background:#0b1118;color:#fff;font-family:system-
 #vid{position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;z-index:-1}
 #sk{position:fixed;top:8px;right:8px;width:20vw;max-width:120px;height:auto;background:rgba(0,0,0,.45);border:1px solid #33415c;border-radius:6px;transform:scaleX(-1);z-index:5}
 #hud{position:fixed;left:10px;top:8px;z-index:5;font-weight:700;text-shadow:0 1px 3px #000;line-height:1.5}
-#h1{font-size:1.3rem;color:#ff5a6e;letter-spacing:2px}
+#h1{font-size:1.15rem;color:#ff5a6e;letter-spacing:2px;white-space:pre;line-height:1.2}
+#boltEl{position:fixed;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:3}
 #h2{font-size:.95rem}
 #pfps{position:fixed;left:10px;bottom:6px;z-index:5;font-size:.7rem;color:#9fb0c3}
 #msgBox{position:fixed;left:0;right:0;top:32%;text-align:center;z-index:6;font-size:2rem;font-weight:800;text-shadow:0 2px 6px #000;pointer-events:none;padding:0 12px}
@@ -30,7 +31,7 @@ button:disabled{opacity:.5}
 <body>
 <canvas id="c"></canvas><video id="vid" playsinline muted></video><canvas id="sk"></canvas>
 <div id="hud"><div id="h1"></div><div id="h2"></div></div>
-<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div>
+<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div><div id="boltEl"></div>
 <div class="ov" id="startOv">
   <h1>วิ่งหนีซอมบี้ — โหมดซ้อม</h1>
   <p>ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่<br>เอียงตัว/ก้าวซ้ายขวา = เปลี่ยนเลน<br>ยกมือสองข้าง = กระโดด · ก้มหัว = ก้มหลบ</p>
@@ -54,7 +55,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $("c"), antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene(); scene.background = new THREE.Color(SKY[0]); scene.fog = new THREE.Fog(SKY[0], 25, 95);
 const cam = new THREE.PerspectiveCamera(60, 1, .1, 200);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x556677, 1.1));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x556677, 1.1); scene.add(hemi);
 const dl = new THREE.DirectionalLight(0xffffff, .8); dl.position.set(3, 8, 5); scene.add(dl);
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false);
@@ -123,7 +124,6 @@ function heartMesh() {
   const d = box(.5, .5, .4, r); d.rotation.z = Math.PI / 4; d.position.y = -.02;
   g.add(a, b, d); g.scale.setScalar(1.15); return g;
 }
-let chk = null;
 function gateMesh(n) {
   const g = new THREE.Group(), W = LANE * 3 + 1.6;
   const ball = gc.ball || (gc.ball = new THREE.SphereGeometry(.4, 10, 8));
@@ -139,14 +139,68 @@ function gateMesh(n) {
   x.fillText(n >= MAXLAP ? "เส้นชัย!" : "ผ่านด่าน " + n, 256, 66);
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(W - .2, 1.3), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
   pl.position.set(0, 3.75, .27); g.add(pl);
-  if (!chk) {
-    const c2 = document.createElement("canvas"); c2.width = 128; c2.height = 32; const y = c2.getContext("2d");
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) { y.fillStyle = (i + j) % 2 ? "#fff" : "#111"; y.fillRect(i * 16, j * 16, 16, 16); }
-    chk = new THREE.CanvasTexture(c2);
-  }
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + .5, 1.2), new THREE.MeshBasicMaterial({ map: chk }));
-  fl.rotation.x = -Math.PI / 2; fl.position.y = .11; g.add(fl);
   return g;
+}
+
+/* ---------- weather ---------- */
+const WX = [
+  { n: "แดดใส", sky: 0x8fd3ff, fn: 25, ff: 95, lum: 1.1 },
+  { n: "ฟ้าครึ้ม", sky: 0xaab4bd, fn: 25, ff: 90, lum: .95 },
+  { n: "ฝนตก", sky: 0x8a97a5, fn: 22, ff: 85, lum: .85, rain: 250 },
+  { n: "ยามเย็น", sky: 0xff9a6b, fn: 25, ff: 95, lum: 1 },
+  { n: "หิมะตก", sky: 0xdfe8f0, fn: 22, ff: 85, lum: 1, snow: 250 },
+  { n: "กลางคืน", sky: 0x141a33, fn: 22, ff: 90, lum: .6, stars: 1 },
+  { n: "พายุฝน", sky: 0x0e1226, fn: 20, ff: 80, lum: .55, rain: 450, bolt: 1 },
+  { n: "หมอกกลางคืน", sky: 0x1a2038, fn: 18, ff: 75, lum: .6 },
+  { n: "พายุหิมะ", sky: 0xc9d3dd, fn: 18, ff: 75, lum: .9, snow: 450 },
+  { n: "พายุฟ้าผ่า", sky: 0x0b0f20, fn: 20, ff: 80, lum: .55, rain: 450, bolt: 1 }
+];
+const RN = 450, SN = 450;
+const rg = new THREE.BufferGeometry(), rpos = new Float32Array(RN * 6); rg.setAttribute("position", new THREE.BufferAttribute(rpos, 3));
+const rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xaec6ff, transparent: true, opacity: .5, fog: false })); rain.frustumCulled = false; scene.add(rain);
+const sng = new THREE.BufferGeometry(), spos = new Float32Array(SN * 3); sng.setAttribute("position", new THREE.BufferAttribute(spos, 3));
+const snow = new THREE.Points(sng, new THREE.PointsMaterial({ color: 0xffffff, size: .25, transparent: true, opacity: .9, fog: false })); snow.frustumCulled = false; scene.add(snow);
+const rx = new Float32Array(RN), ry = new Float32Array(RN), rz = new Float32Array(RN);
+const fx = new Float32Array(SN), fy = new Float32Array(SN), fz = new Float32Array(SN), fph = new Float32Array(SN);
+const newDrop = (i, top) => { rx[i] = (Math.random() - .5) * 20; ry[i] = top ? 12 : Math.random() * 12; rz[i] = 6 - Math.random() * 40; };
+const newFlake = (i, top) => { fx[i] = (Math.random() - .5) * 24 + 5; fy[i] = top ? 12 : Math.random() * 12; fz[i] = 6 - Math.random() * 40; fph[i] = Math.random() * 6.28; };
+for (let i = 0; i < RN; i++) newDrop(i, false);
+for (let i = 0; i < SN; i++) newFlake(i, false);
+rg.setDrawRange(0, 0); sng.setDrawRange(0, 0);
+const stp = new Float32Array(240 * 3);
+for (let i = 0; i < 240; i++) { const a = (Math.random() - .5) * 1.8, e = .05 + Math.random() * .35, r = 150; stp[i * 3] = Math.sin(a) * Math.cos(e) * r; stp[i * 3 + 1] = Math.sin(e) * r; stp[i * 3 + 2] = -Math.cos(a) * Math.cos(e) * r; }
+const stg = new THREE.BufferGeometry(); stg.setAttribute("position", new THREE.BufferAttribute(stp, 3));
+const stars = new THREE.Points(stg, new THREE.PointsMaterial({ color: 0xffffff, size: 1, fog: false })); stars.visible = false; stars.frustumCulled = false; scene.add(stars);
+let cur = WX[0], skyC = new THREE.Color(WX[0].sky), tSky = new THREE.Color(WX[0].sky), tFN = 25, tFF = 95, tLum = 1.1, lum = 1.1, ltm = 5;
+function setSky(snap) {
+  cur = WX[Math.min(lap, MAXLAP) - 1]; tSky.setHex(cur.sky); tFN = cur.fn; tFF = cur.ff; tLum = cur.lum; stars.visible = !!cur.stars; ltm = 3 + Math.random() * 3;
+  if (snap) { skyC.copy(tSky); scene.fog.near = tFN; scene.fog.far = tFF; lum = tLum; }
+}
+function bolt() { const b = $("boltEl"); b.style.transition = "none"; b.style.opacity = .4; requestAnimationFrame(() => { b.style.transition = "opacity .5s"; b.style.opacity = 0; }); }
+function weather(dt, now) {
+  const k = Math.min(1, dt * 1.2), t = now / 1000;
+  skyC.lerp(tSky, k); scene.background.copy(skyC); scene.fog.color.copy(skyC);
+  scene.fog.near += (tFN - scene.fog.near) * k; scene.fog.far += (tFF - scene.fog.far) * k;
+  lum += (tLum - lum) * k; hemi.intensity = lum; dl.intensity = lum * .73;
+  const rn = cur.rain || 0, sn = cur.snow || 0;
+  if (rn) {
+    for (let i = 0; i < rn; i++) {
+      ry[i] -= 28 * dt; rx[i] -= 2 * dt; if (ry[i] < 0) newDrop(i, true);
+      const o = i * 6; rpos[o] = rx[i]; rpos[o + 1] = ry[i]; rpos[o + 2] = rz[i]; rpos[o + 3] = rx[i] + .08; rpos[o + 4] = ry[i] + .7; rpos[o + 5] = rz[i];
+    }
+    rg.attributes.position.needsUpdate = true;
+  }
+  rg.setDrawRange(0, rn * 2);
+  if (sn) {
+    const wind = sn > 400 ? -4 : -.6;
+    for (let i = 0; i < sn; i++) {
+      fy[i] -= 3.2 * dt; fx[i] += (Math.sin(t * 1.3 + fph[i]) * .6 + wind) * dt; if (fy[i] < 0) newFlake(i, true);
+      spos[i * 3] = fx[i]; spos[i * 3 + 1] = fy[i]; spos[i * 3 + 2] = fz[i];
+    }
+    sng.attributes.position.needsUpdate = true;
+  }
+  sng.setDrawRange(0, sn);
+  if (cur.bolt) { ltm -= dt; if (ltm <= 0) { ltm = 4 + Math.random() * 4; bolt(); } }
 }
 
 /* ---------- game state ---------- */
@@ -174,12 +228,11 @@ function genNext() {
   }
   lapD = b + N * D; course.push({ k: "gate", d: lapD, n });
 }
-function setSky() { const c = SKY[lap <= 3 ? 0 : lap <= 6 ? 1 : 2]; scene.background.setHex(c); scene.fog.color.setHex(c); }
 function resetGame() {
   active.forEach(o => o.mesh && scene.remove(o.mesh));
   active = []; course = []; ci = 0; lapD = 0; genL = 0; rnd = rng((Math.random() * 4294967296) >>> 0);
-  s = 0; speed = V0; tSpeed = V0; lap = 1; hearts = 5; score = 0; cG = 0; cA = 0; inv = 0; air = false; px = 0; jumpReq = false; bonus = 0; fin = false;
-  laneState = 0; setSky(); genNext();
+  s = 0; speed = V0; tSpeed = V0; lap = 1; hearts = 7; score = 0; cG = 0; cA = 0; inv = 0; air = false; px = 0; jumpReq = false; bonus = 0; fin = false;
+  laneState = 0; setSky(true); genNext();
 }
 function spawn(o) {
   let m;
@@ -201,7 +254,7 @@ function msg(t, ms) { const e = $("msgBox"); e.textContent = t; if (ms) setTimeo
 function lapDone() {
   score += 100; lap++;
   if (lap > MAXLAP) { fin = true; bonus = hearts * 100; score += bonus; endGame(true); return; }
-  tSpeed = V0 * MULT[lap - 1]; setSky(); msg("รอบที่ " + lap + " เร็วขึ้น!", 1500);
+  tSpeed = V0 * MULT[lap - 1]; setSky(); msg("รอบที่ " + lap + " · " + WX[lap - 1].n + " — เร็วขึ้น!", 1800);
 }
 function endGame(finished) {
   st = "over"; msg("");
@@ -237,7 +290,7 @@ function update(dt) {
     else if (o.k === "B") { if (inZ && !air) hit(o); }
     else if (o.k === "gate") { if (s >= o.d) { o.done = true; lapDone(); } }
     else if (inZ && o.lane === lane && (o.air ? y > .6 : y < 1)) {
-      if (o.k === "heart" && hearts < 8) hearts++;
+      if (o.k === "heart" && hearts < 10) hearts++;
       else if (o.air) { score += 20; cA++; } else { score += 10; cG++; }
       kill(o);
     }
@@ -260,7 +313,7 @@ function render(now) {
     else if (o.k === "Z") o.mesh.children.forEach((z, i) => z.rotation.z = Math.sin(t * 5 + i) * .07);
   }
   cam.position.x = px * .4; cam.lookAt(px * .2, 1, -9);
-  $("h1").textContent = "♥".repeat(hearts) + "♡".repeat(8 - hearts);
+  { let hh = ""; for (let i = 0; i < 10; i++) hh += (i < hearts ? "♥" : "♡") + (i === 4 ? "\n" : ""); $("h1").textContent = hh; }
   $("h2").textContent = `รอบ ${Math.min(lap, MAXLAP)}/${MAXLAP} · คะแนน ${score}`;
   renderer.render(scene, cam);
 }
@@ -349,7 +402,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (now - lastR < 30) return;
   const dt = Math.min(.1, (now - lastR) / 1000); lastR = now;
-  pose(now); update(dt); render(now);
+  pose(now); update(dt); weather(dt, now); render(now);
 }
 resetGame(); requestAnimationFrame(loop);
 </script>
