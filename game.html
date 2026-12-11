@@ -25,13 +25,14 @@ html,body{margin:0;height:100%;background:#0b1118;color:#fff;font-family:system-
 .ov td+td{text-align:right;font-weight:700}
 button{font:inherit;padding:12px 22px;border:0;border-radius:10px;background:#2ec4b6;color:#06231f;font-weight:800;font-size:1.05rem;margin-top:12px}
 button:disabled{opacity:.5}
+#sndBtn{position:fixed;right:10px;bottom:10px;z-index:7;width:44px;height:44px;border-radius:50%;padding:0;margin:0;font-size:1.3rem;background:rgba(0,0,0,.45);color:#fff;border:1px solid #33415c}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas><video id="vid" playsinline muted></video><canvas id="sk"></canvas>
 <div id="hud"><div id="h1"></div><div id="h2"></div></div>
-<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div><div id="boltEl"></div>
+<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div><div id="boltEl"></div><button id="sndBtn">🔊</button>
 <div class="ov" id="startOv">
   <h1>วิ่งหนีซอมบี้</h1>
   <p>ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่<br>เอียงตัว/ก้าวซ้ายขวา = เปลี่ยนเลน<br>ยกมือสองข้าง = กระโดด · ก้มหัว = ก้มหลบ</p>
@@ -84,6 +85,15 @@ const hero = new THREE.Group();
 [[box(.7, .6, .4, M(0x2b2b3a)), .3], [box(.8, .9, .5, M(0xc0392b)), 1.05], [box(.5, .5, .5, M(0xd9a066)), 1.75], [box(.7, .18, .7, M(0x8e1b1b)), 2.1]]
   .forEach(([m, y]) => { m.position.y = y; hero.add(m); });
 scene.add(hero);
+const dz = new THREE.Group();
+{
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? .07 : .16, a = i * Math.PI / 5 + Math.PI / 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) sh.lineTo(x, y); else sh.moveTo(x, y); }
+  sh.closePath();
+  const sg = new THREE.ExtrudeGeometry(sh, { depth: .05, bevelEnabled: false }), sm = new THREE.MeshBasicMaterial({ color: 0xffe14d });
+  for (let i = 0; i < 4; i++) dz.add(new THREE.Mesh(sg, sm));
+}
+dz.visible = false; hero.add(dz);
 
 function zombie() {
   const g = new THREE.Group(), sk = M(0x7fb77e);
@@ -177,13 +187,13 @@ function setSky(snap) {
   cur = WX[Math.min(lap, MAXLAP) - 1]; tSky.setHex(cur.sky); tFN = cur.fn; tFF = cur.ff; tLum = cur.lum; stars.visible = !!cur.stars; ltm = 3 + Math.random() * 3;
   if (snap) { skyC.copy(tSky); scene.fog.near = tFN; scene.fog.far = tFF; lum = tLum; }
 }
-function bolt() { const b = $("boltEl"); b.style.transition = "none"; b.style.opacity = .4; requestAnimationFrame(() => { b.style.transition = "opacity .5s"; b.style.opacity = 0; }); }
+function bolt() { SFX.thunder(); const b = $("boltEl"); b.style.transition = "none"; b.style.opacity = .4; requestAnimationFrame(() => { b.style.transition = "opacity .5s"; b.style.opacity = 0; }); }
 function weather(dt, now) {
   const k = Math.min(1, dt * 1.2), t = now / 1000;
   skyC.lerp(tSky, k); scene.background.copy(skyC); scene.fog.color.copy(skyC);
   scene.fog.near += (tFN - scene.fog.near) * k; scene.fog.far += (tFF - scene.fog.far) * k;
   lum += (tLum - lum) * k; hemi.intensity = lum; dl.intensity = lum * .73;
-  const rn = cur.rain || 0, sn = cur.snow || 0;
+  const rn = Math.floor((cur.rain || 0) * QR[qLevel]), sn = Math.floor((cur.snow || 0) * QR[qLevel]);
   if (rn) {
     for (let i = 0; i < rn; i++) {
       ry[i] -= 28 * dt; rx[i] -= 2 * dt; if (ry[i] < 0) newDrop(i, true);
@@ -193,7 +203,7 @@ function weather(dt, now) {
   }
   rg.setDrawRange(0, rn * 2);
   if (sn) {
-    const wind = sn > 400 ? -4 : -.6;
+    const wind = cur.snow > 400 ? -4 : -.6;
     for (let i = 0; i < sn; i++) {
       fy[i] -= 3.2 * dt; fx[i] += (Math.sin(t * 1.3 + fph[i]) * .6 + wind) * dt; if (fy[i] < 0) newFlake(i, true);
       spos[i * 3] = fx[i]; spos[i * 3 + 1] = fy[i]; spos[i * 3 + 2] = fz[i];
@@ -226,6 +236,61 @@ function burstTick(dt) {
   if (blife <= 0) bpts.visible = false;
 }
 
+/* ---------- sound (Web Audio, no files) ---------- */
+let AC = null, sndOn = true;
+try { sndOn = localStorage.getItem("rg_snd") !== "0"; } catch (e) {}
+function audioInit() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (AC && AC.state === "suspended") AC.resume();
+}
+function tone(f, t0, dur, type, vol, f2) {
+  if (!AC || !sndOn) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + t0;
+  o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + .03);
+}
+function noise(t0, dur, vol, fc) {
+  if (!AC || !sndOn) return;
+  const n = Math.floor(AC.sampleRate * dur), b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = b; f.type = "lowpass"; f.frequency.value = fc; g.gain.value = vol;
+  s.connect(f); f.connect(g); g.connect(AC.destination); s.start(AC.currentTime + t0);
+}
+function say(t) {
+  if (!sndOn || !("speechSynthesis" in window)) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "en-US"; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {}
+}
+const SFX = {
+  coin: air => { tone(air ? 1175 : 988, 0, .09, "triangle", .2); tone(air ? 1568 : 1319, .07, .18, "triangle", .2); },
+  heart: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .2, "triangle", .2)); say("Yes!"); },
+  hit: k => { noise(0, .25, .5, 400); if (k === "B") tone(700, 0, .5, "sawtooth", .12, 120); else tone(180, 0, .2, "square", .14, 80); tone(330, .2, .2, "sawtooth", .1); tone(262, .42, .35, "sawtooth", .1, 200); say("Oh no!"); },
+  jump: () => tone(320, 0, .14, "sine", .15, 760),
+  lap: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .09, .22, "square", .1)),
+  win: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, i * .13, .25, "square", .1)); },
+  over: () => [392, 349, 311, 262].forEach((f, i) => tone(f, .5 + i * .22, .3, "sawtooth", .1)),
+  thunder: () => noise(.3 + Math.random() * .6, 1.6, .7, 140)
+};
+const sndBtn = $("sndBtn");
+function showSnd() { sndBtn.textContent = sndOn ? "🔊" : "🔇"; }
+sndBtn.onclick = () => { sndOn = !sndOn; try { localStorage.setItem("rg_snd", sndOn ? "1" : "0"); } catch (e) {} if (!sndOn && "speechSynthesis" in window) speechSynthesis.cancel(); audioInit(); showSnd(); };
+showSnd();
+
+/* ---------- auto quality (lower = lighter) ---------- */
+const QR = [0, .5, 1], TREES = [8, 12, 18], GAPM = [2, 1.5, 0];
+let qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "";
+function qInit() {
+  const p = new URLSearchParams(location.search).get("q"); if (p !== null && /^[0-2]$/.test(p)) return +p;
+  try { const v = localStorage.getItem("rg_q"); if (v !== null && /^[0-2]$/.test(v)) return +v; } catch (e) {}
+  const m = navigator.deviceMemory || 8, c = navigator.hardwareConcurrency || 8;
+  return (m <= 4 || c <= 4) ? 1 : 2;
+}
+function setQ(l) {
+  qLevel = l; renderer.setPixelRatio(l === 2 ? Math.min(devicePixelRatio, 1.5) : l === 1 ? 1 : .75); resize();
+  try { localStorage.setItem("rg_q", l); } catch (e) {}
+}
+
 /* ---------- game state ---------- */
 let st = "idle", s = 0, speed = V0, tSpeed = V0, lap = 1, hearts = 3, score = 0, cG = 0, cA = 0, inv = 0;
 let air = false, jt = 0, px = 0, jumpReq = false, bonus = 0, fin = false, hFull = 0, lapHit = false, cleanN = 0;
@@ -254,7 +319,7 @@ function genNext() {
 function resetGame() {
   active.forEach(o => o.mesh && scene.remove(o.mesh));
   active = []; course = []; ci = 0; lapD = 0; genL = 0; rnd = rng((Math.random() * 4294967296) >>> 0);
-  s = 0; speed = V0; tSpeed = V0; lap = 1; hearts = MAXH; hFull = 0; lapHit = false; cleanN = 0; score = 0; cG = 0; cA = 0; inv = 0; air = false; px = 0; jumpReq = false; bonus = 0; fin = false;
+  dz.visible = false; s = 0; speed = V0; tSpeed = V0; lap = 1; hearts = MAXH; hFull = 0; lapHit = false; cleanN = 0; score = 0; cG = 0; cA = 0; inv = 0; air = false; px = 0; jumpReq = false; bonus = 0; fin = false;
   laneState = 0; setSky(true); genNext();
 }
 function spawn(o) {
@@ -270,19 +335,19 @@ function spawn(o) {
 function kill(o) { o.done = true; if (o.mesh) { scene.remove(o.mesh); o.mesh = null; } }
 function hit(o) {
   o.done = true; if (inv > 0) return;
-  lapHit = true; hearts--; inv = 1.5; const f = $("flashEl"); f.style.transition = "none"; f.style.opacity = .45; requestAnimationFrame(() => { f.style.transition = "opacity .35s"; f.style.opacity = 0; });
+  lapHit = true; hearts--; inv = 1.5; SFX.hit(o.k); const f = $("flashEl"); f.style.transition = "none"; f.style.opacity = .45; requestAnimationFrame(() => { f.style.transition = "opacity .35s"; f.style.opacity = 0; });
   if (hearts <= 0) endGame(false);
 }
 function msg(t, ms) { const e = $("msgBox"); e.textContent = t; if (ms) setTimeout(() => { if (e.textContent === t) e.textContent = ""; }, ms); }
 function lapDone() {
   const clean = !lapHit, done = lap;
-  score += 100 + (clean ? CLEAN_PTS : 0); if (clean) cleanN++; lapHit = false; lap++; burst();
+  score += 100 + (clean ? CLEAN_PTS : 0); if (clean) cleanN++; lapHit = false; lap++; burst(); if (lap > MAXLAP) SFX.win(); else SFX.lap();
   if (lap > MAXLAP) { fin = true; bonus = hearts * HEART_PTS; score += bonus; endGame(true); return; }
   tSpeed = V0 * MULT[lap - 1]; setSky();
   msg("ผ่านด่าน " + done + "  +100" + (clean ? "\nไม่โดนชนเลย +" + CLEAN_PTS + "!" : "") + "\nรอบที่ " + lap + " · " + WX[lap - 1].n + " — เร็วขึ้น!", 2400);
 }
 function endGame(finished) {
-  st = "over"; msg("");
+  st = "over"; msg(""); if (!finished) SFX.over();
   const done = Math.min(lap - 1, MAXLAP), e = $("endOv");
   e.innerHTML = `<h1>${finished ? "วิ่งครบ 10 รอบ!" : "เกมจบ"}</h1><table>
     <tr><td>เหรียญพื้น</td><td>${cG}</td></tr><tr><td>เหรียญลอย</td><td>${cA}</td></tr>${hFull ? `<tr><td>หัวใจโบนัส (หัวใจเต็ม) ${hFull} ดวง</td><td>+${hFull * HEART_PTS}</td></tr>` : ""}
@@ -297,12 +362,13 @@ function update(dt) {
   const prev = s;
   speed += (tSpeed - speed) * Math.min(1, dt * 1.5); s += speed * dt;
   px += (laneState * LANE - px) * Math.min(1, dt * 12);
-  if (jumpReq && !air) { air = true; jt = 0; } jumpReq = false;
+  if (jumpReq && !air) { air = true; jt = 0; SFX.jump(); } jumpReq = false;
   if (air) { jt += dt; if (jt >= JUMP_T) air = false; }
   const u = air ? jt / JUMP_T : 0, y = air ? 4 * JUMP_H * u * (1 - u) : 0;
   const duck = performance.now() - duckAt < 350;
   hero.position.set(px, y, 0); hero.scale.y = duck ? .55 : 1;
-  inv -= dt; hero.visible = inv <= 0 || Math.floor(inv * 10) % 2 === 0;
+  inv -= dt; dz.visible = inv > 0;
+  if (inv > 0) { const tt = performance.now() / 1000; dz.children.forEach((m, i) => { const a = tt * 7 + i * Math.PI / 2; m.position.set(Math.cos(a) * .55, 2.5 + Math.sin(tt * 10 + i) * .05, Math.sin(a) * .55); m.rotation.z = tt * 5; }); }
   while (lapD < s + 500) genNext();
   while (course[ci] && course[ci].d - s < 110) { spawn(course[ci]); active.push(course[ci]); ci++; }
   const lane = Math.round(px / LANE);
@@ -315,8 +381,8 @@ function update(dt) {
     else if (o.k === "B") { if (inZ && !air) hit(o); }
     else if (o.k === "gate") { if (s >= o.d) { o.done = true; lapDone(); } }
     else if (inZ && o.lane === lane && (o.air ? y > .6 : y < 1)) {
-      if (o.k === "heart") { if (hearts < MAXH) hearts++; else { score += HEART_PTS; hFull++; } }
-      else if (o.air) { score += 20; cA++; } else { score += 10; cG++; }
+      if (o.k === "heart") { SFX.heart(); if (hearts < MAXH) hearts++; else { score += HEART_PTS; hFull++; } }
+      else if (o.air) { score += 20; cA++; SFX.coin(true); } else { score += 10; cG++; SFX.coin(false); }
       kill(o);
     }
   }
@@ -327,7 +393,7 @@ function render(now) {
   planks.forEach((p, i) => p.position.z = 1 - i * 2 + off2);
   const off = s % SP, base = Math.floor(s / SP);
   for (const tr of trees) {
-    const w = base + tr.i;
+    const w = base + tr.i; tr.g.visible = tr.i < TREES[qLevel];
     tr.g.position.set(tr.side * (LANE * 1.5 + 2.2 + hs(w * 3 + tr.side) * 3), 0, 8 - tr.i * SP + off);
     tr.g.scale.setScalar(.8 + hs(w + tr.side * 977) * .8);
   }
@@ -338,8 +404,8 @@ function render(now) {
     else if (o.k === "Z") o.mesh.children.forEach((z, i) => z.rotation.z = Math.sin(t * 5 + i) * .07);
   }
   cam.position.x = px * .4; cam.lookAt(px * .2, 1, -9);
-  { let hh = ""; for (let i = 0; i < 10; i++) hh += (i < hearts ? "♥" : "♡") + (i === 4 ? "\n" : ""); $("h1").textContent = hh; }
-  $("h2").textContent = `รอบ ${Math.min(lap, MAXLAP)}/${MAXLAP} · คะแนน ${score}`;
+  { let hh = ""; for (let i = 0; i < 10; i++) hh += (i < hearts ? "♥" : "♡") + (i === 4 ? "\n" : ""); if (hh !== lastH1) { lastH1 = hh; $("h1").textContent = hh; } }
+  const h2t = `รอบ ${Math.min(lap, MAXLAP)}/${MAXLAP} · คะแนน ${score}`; if (h2t !== lastH2) { lastH2 = h2t; $("h2").textContent = h2t; }
   renderer.render(scene, cam);
 }
 
@@ -396,12 +462,12 @@ function handlePose(res, now) {
   if (smDrop > TH.duck) duckAt = now;
 }
 function pose(now) {
-  if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < POSE_MS) return;
+  if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < Math.max(POSE_MS, ms * GAPM[qLevel])) return;
   lastVT = vid.currentTime; lastPose = now;
   const t0 = performance.now(); let res;
   try { res = lm.detectForVideo(vid, t0); } catch (e) { return; }
   const t1 = performance.now(); ms = ms ? ms * .9 + (t1 - t0) * .1 : t1 - t0; fpsC++;
-  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms`; }
+  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · Q${qLevel}`; }
   handlePose(res, t1);
 }
 function beginCalib() { resetGame(); st = "calib"; cal = "count"; calT = performance.now(); calS = []; base = null; }
@@ -411,13 +477,13 @@ async function init() {
   const fs = await FilesetResolver.forVisionTasks(WASM);
   const o = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numPoses: 3 });
   try { lm = await PoseLandmarker.createFromOptions(fs, o("GPU")); } catch (e) { lm = await PoseLandmarker.createFromOptions(fs, o("CPU")); }
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: qLevel < 2 ? 320 : 480 }, height: { ideal: qLevel < 2 ? 240 : 360 } }, audio: false });
   vid.srcObject = stream; await vid.play(); sk.width = vid.videoWidth; sk.height = vid.videoHeight;
   try { wl = await navigator.wakeLock.request("screen"); } catch (e) {}
   msg("");
 }
 $("goBtn").onclick = async () => {
-  $("errBox").textContent = ""; $("goBtn").disabled = true;
+  audioInit(); $("errBox").textContent = ""; $("goBtn").disabled = true;
   try { await init(); } catch (e) { msg(""); $("errBox").textContent = "เริ่มไม่ได้: " + (e.message || e); $("goBtn").disabled = false; return; }
   $("startOv").hidden = true; beginCalib();
 };
@@ -427,9 +493,14 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (now - lastR < 30) return;
   const dt = Math.min(.1, (now - lastR) / 1000); lastR = now;
+  frameEma = frameEma * .9 + dt * 100;
+  if (st === "play") {
+    if (frameEma > 70) qSlow += dt; else qSlow = Math.max(0, qSlow - dt);
+    if (qSlow > 3 && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 40; msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
+  }
   pose(now); update(dt); weather(dt, now); burstTick(dt); render(now);
 }
-resetGame(); requestAnimationFrame(loop);
+setQ(qInit()); resetGame(); requestAnimationFrame(loop);
 </script>
 </body>
 </html>
