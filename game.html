@@ -26,13 +26,15 @@ html,body{margin:0;height:100%;background:#0b1118;color:#fff;font-family:system-
 button{font:inherit;padding:12px 22px;border:0;border-radius:10px;background:#2ec4b6;color:#06231f;font-weight:800;font-size:1.05rem;margin-top:12px}
 button:disabled{opacity:.5}
 #sndBtn{position:fixed;right:10px;bottom:10px;z-index:7;width:44px;height:44px;border-radius:50%;padding:0;margin:0;font-size:1.3rem;background:rgba(0,0,0,.45);color:#fff;border:1px solid #33415c}
+#vid.pv{inset:auto;left:10px;bottom:60px;width:min(44vw,190px);height:auto;opacity:1;z-index:5;transform:scaleX(-1);border:2px solid #2ec4b6;border-radius:8px}
+#skipBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:70px;z-index:8;margin:0;background:#33415c;color:#fff}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas><video id="vid" playsinline muted></video><canvas id="sk"></canvas>
 <div id="hud"><div id="h1"></div><div id="h2"></div></div>
-<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div><div id="boltEl"></div><button id="sndBtn">🔊</button>
+<div id="pfps"></div><div id="msgBox"></div><div id="warnBox" hidden>ไม่เห็นผู้เล่น</div><div id="flashEl"></div><div id="boltEl"></div><button id="sndBtn">🔊</button><button id="skipBtn" hidden>ข้ามขั้นนี้</button>
 <div class="ov" id="startOv">
   <h1>วิ่งหนีซอมบี้</h1>
   <p>ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่<br>เอียงตัว/ก้าวซ้ายขวา = เปลี่ยนเลน<br>ยกมือสองข้าง = กระโดด · ก้มหัว = ก้มหลบ</p>
@@ -184,12 +186,13 @@ const stg = new THREE.BufferGeometry(); stg.setAttribute("position", new THREE.B
 const stars = new THREE.Points(stg, new THREE.PointsMaterial({ color: 0xffffff, size: 1, fog: false })); stars.visible = false; stars.frustumCulled = false; scene.add(stars);
 let cur = WX[0], skyC = new THREE.Color(WX[0].sky), tSky = new THREE.Color(WX[0].sky), tFN = 25, tFF = 95, tLum = 1.1, lum = 1.1, ltm = 5;
 function setSky(snap) {
-  cur = WX[Math.min(lap, MAXLAP) - 1]; tSky.setHex(cur.sky); tFN = cur.fn; tFF = cur.ff; tLum = cur.lum; stars.visible = !!cur.stars; ltm = 3 + Math.random() * 3;
+  cur = WX[Math.min(lap, MAXLAP) - 1]; tSky.setHex(cur.sky); tFN = cur.fn; tFF = cur.ff; tLum = cur.lum; stars.visible = !!cur.stars; ambSet(cur.rain ? (cur.bolt ? .14 : .08) : 0, cur.snow ? (cur.snow > 400 ? .14 : .1) : 0); ltm = 3 + Math.random() * 3;
   if (snap) { skyC.copy(tSky); scene.fog.near = tFN; scene.fog.far = tFF; lum = tLum; }
 }
 function bolt() { SFX.thunder(); const b = $("boltEl"); b.style.transition = "none"; b.style.opacity = .4; requestAnimationFrame(() => { b.style.transition = "opacity .5s"; b.style.opacity = 0; }); }
 function weather(dt, now) {
   const k = Math.min(1, dt * 1.2), t = now / 1000;
+  if (amb && AC && ambW > 0) amb.wind.f.frequency.value = 380 + 160 * Math.sin(t * .6);
   skyC.lerp(tSky, k); scene.background.copy(skyC); scene.fog.color.copy(skyC);
   scene.fog.near += (tFN - scene.fog.near) * k; scene.fog.far += (tFF - scene.fog.far) * k;
   lum += (tLum - lum) * k; hemi.intensity = lum; dl.intensity = lum * .73;
@@ -242,6 +245,7 @@ try { sndOn = localStorage.getItem("rg_snd") !== "0"; } catch (e) {}
 function audioInit() {
   if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (AC && AC.state === "suspended") AC.resume();
+  ambSet(ambR, ambW);
 }
 function tone(f, t0, dur, type, vol, f2) {
   if (!AC || !sndOn) return;
@@ -262,6 +266,18 @@ function say(t) {
   if (!sndOn || !("speechSynthesis" in window)) return;
   try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "en-US"; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {}
 }
+let amb = null, ambR = 0, ambW = 0;
+function ambSet(r, w) {
+  ambR = r; ambW = w; if (!AC) return;
+  if (!amb) {
+    const n = AC.sampleRate * 2, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const mk = (type, fc, q) => { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = b; s.loop = true; f.type = type; f.frequency.value = fc; f.Q.value = q; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(AC.destination); s.start(); return { g, f }; };
+    amb = { rain: mk("bandpass", 3500, .6), wind: mk("lowpass", 450, .7) };
+  }
+  const t = AC.currentTime;
+  amb.rain.g.gain.setTargetAtTime(sndOn ? r : 0, t, .8); amb.wind.g.gain.setTargetAtTime(sndOn ? w : 0, t, .8);
+}
 const SFX = {
   coin: air => { tone(air ? 1175 : 988, 0, .09, "triangle", .2); tone(air ? 1568 : 1319, .07, .18, "triangle", .2); },
   heart: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .2, "triangle", .2)); say("Yes!"); },
@@ -274,7 +290,7 @@ const SFX = {
 };
 const sndBtn = $("sndBtn");
 function showSnd() { sndBtn.textContent = sndOn ? "🔊" : "🔇"; }
-sndBtn.onclick = () => { sndOn = !sndOn; try { localStorage.setItem("rg_snd", sndOn ? "1" : "0"); } catch (e) {} if (!sndOn && "speechSynthesis" in window) speechSynthesis.cancel(); audioInit(); showSnd(); };
+sndBtn.onclick = () => { sndOn = !sndOn; try { localStorage.setItem("rg_snd", sndOn ? "1" : "0"); } catch (e) {} if (!sndOn && "speechSynthesis" in window) speechSynthesis.cancel(); audioInit(); ambSet(ambR, ambW); showSnd(); };
 showSnd();
 
 /* ---------- auto quality (lower = lighter) ---------- */
@@ -347,7 +363,7 @@ function lapDone() {
   msg("ผ่านด่าน " + done + "  +100" + (clean ? "\nไม่โดนชนเลย +" + CLEAN_PTS + "!" : "") + "\nรอบที่ " + lap + " · " + WX[lap - 1].n + " — เร็วขึ้น!", 2400);
 }
 function endGame(finished) {
-  st = "over"; msg(""); if (!finished) SFX.over();
+  st = "over"; msg(""); ambSet(0, 0); if (!finished) SFX.over();
   const done = Math.min(lap - 1, MAXLAP), e = $("endOv");
   e.innerHTML = `<h1>${finished ? "วิ่งครบ 10 รอบ!" : "เกมจบ"}</h1><table>
     <tr><td>เหรียญพื้น</td><td>${cG}</td></tr><tr><td>เหรียญลอย</td><td>${cA}</td></tr>${hFull ? `<tr><td>หัวใจโบนัส (หัวใจเต็ม) ${hFull} ดวง</td><td>+${hFull * HEART_PTS}</td></tr>` : ""}
@@ -437,7 +453,7 @@ function handlePose(res, now) {
   if (!p) return;
   const L = p.L, f = { bx: (1 - ((L[11].x + L[12].x) / 2 + L[0].x) / 2) * A(), nY: L[0].y, shY: (L[11].y + L[12].y) / 2, sw: p.sw };
   if (cal === "count") {
-    const left = 5 - (now - calT) / 1000;
+    const left = calSecs - (now - calT) / 1000;
     if (left > 0) { msg("ยืนตรง แขนข้างลำตัว นิ่งๆ " + Math.ceil(left)); return; }
     cal = "sample"; calT = now; calS = [];
   }
@@ -446,7 +462,9 @@ function handlePose(res, now) {
     cal = "idle"; const n = calS.length, av = k => calS.reduce((a, q) => a + q[k], 0) / n;
     if (n < 5 || av("shY") - av("nY") < .02) { msg("ปรับเทียบไม่สำเร็จ ลองใหม่", 1500); setTimeout(beginCalib, 1600); return; }
     base = { bx: av("bx"), nY: av("nY"), shY: av("shY"), sw: av("sw") };
-    smDx = 0; smDrop = 0; upFrames = 0; laneState = 0; st = "play"; msg("เริ่ม!", 900); return;
+    smDx = 0; smDrop = 0; upFrames = 0; laneState = 0;
+    if (tutBase) { tutBase = false; tutStep = 0; showTut(); return; }
+    st = "play"; setPreview(false); msg("เริ่ม!", 900); return;
   }
   if (!base) return;
   const dx = (f.bx - base.bx) / base.sw, drop = (f.nY - base.nY) / (base.shY - base.nY);
@@ -460,6 +478,7 @@ function handlePose(res, now) {
   upFrames = up > TH.up ? upFrames + 1 : 0; if (upFrames >= 2) upAt = now;
   const upOn = now - upAt < 350; if (upOn && !prevUp && st === "play") jumpReq = true; prevUp = upOn;
   if (smDrop > TH.duck) duckAt = now;
+  if (st === "tut" && tutStep >= 0) tutCheck(now, upOn);
 }
 function pose(now) {
   if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < Math.max(POSE_MS, ms * GAPM[qLevel])) return;
@@ -470,7 +489,34 @@ function pose(now) {
   if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · Q${qLevel}`; }
   handlePose(res, t1);
 }
-function beginCalib() { resetGame(); st = "calib"; cal = "count"; calT = performance.now(); calS = []; base = null; }
+const TUT = [{ k: "left", t: "เอียงตัวหรือก้าวไปทางซ้าย ←" }, { k: "right", t: "เอียงตัวหรือก้าวไปทางขวา →" }, { k: "up", t: "ชูมือสองข้างขึ้นเหนือหัว ↑" }, { k: "duck", t: "ก้มหัวลงต่ำ ↓" }];
+let calSecs = 5, tutOn = false, tutBase = false, tutStep = -1, tutT = 0, tutHold = 0, tutOk = 0, tutHint = false, tutMsg = "";
+function setPreview(on) { vid.classList.toggle("pv", on); }
+function needTut() {
+  if (new URLSearchParams(location.search).get("tut") === "1") return true;
+  try { return localStorage.getItem("rg_tut") !== "1"; } catch (e) { return true; }
+}
+function showTut() {
+  tutT = performance.now(); tutHold = 0; tutHint = false; $("skipBtn").hidden = true;
+  tutMsg = "ขั้นที่ " + (tutStep + 1) + "/" + TUT.length + "\n" + TUT[tutStep].t; msg(tutMsg);
+}
+function nextTut() { tutStep++; if (tutStep >= TUT.length) endTut(); else showTut(); }
+function endTut() { tutOn = false; $("skipBtn").hidden = true; try { localStorage.setItem("rg_tut", "1"); } catch (e) {} msg(""); beginCalib(); }
+function tutCheck(now, upOn) {
+  if (tutOk) { if (now - tutOk >= 900) { tutOk = 0; nextTut(); } return; }
+  const k = TUT[tutStep].k;
+  const ok = k === "left" ? laneState === -1 : k === "right" ? laneState === 1 : k === "up" ? upOn : smDrop > TH.duck;
+  tutHold = ok ? tutHold + 1 : 0;
+  if (tutHold >= 2) { tutHold = 0; tutOk = now; msg("โอเค ✓"); SFX.coin(false); return; }
+  if (now - tutT > 8000 && !tutHint) { tutHint = true; msg(tutMsg + "\nลองขยับให้มากขึ้น หรือถอยห่างกล้องอีกนิด"); }
+  if (now - tutT > 12000) $("skipBtn").hidden = false;
+}
+$("skipBtn").onclick = () => { tutOk = 0; nextTut(); };
+function beginTut() {
+  resetGame(); st = "tut"; tutOn = true; tutBase = true; tutStep = -1; tutOk = 0; cal = "count"; calSecs = 3; calT = performance.now(); calS = []; base = null;
+  setQ(2); qSlow = 0; frameEma = 33; setPreview(true);
+}
+function beginCalib() { resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
 async function init() {
   if (lm) return;
   msg("กำลังโหลดโมเดล...");
@@ -485,7 +531,7 @@ async function init() {
 $("goBtn").onclick = async () => {
   audioInit(); $("errBox").textContent = ""; $("goBtn").disabled = true;
   try { await init(); } catch (e) { msg(""); $("errBox").textContent = "เริ่มไม่ได้: " + (e.message || e); $("goBtn").disabled = false; return; }
-  $("startOv").hidden = true; beginCalib();
+  $("startOv").hidden = true; if (needTut()) beginTut(); else beginCalib();
 };
 
 let lastR = 0;
@@ -494,9 +540,9 @@ function loop(now) {
   if (now - lastR < 30) return;
   const dt = Math.min(.1, (now - lastR) / 1000); lastR = now;
   frameEma = frameEma * .9 + dt * 100;
-  if (st === "play") {
+  if (st === "play" || st === "tut" || st === "calib") {
     if (frameEma > 70) qSlow += dt; else qSlow = Math.max(0, qSlow - dt);
-    if (qSlow > 3 && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 40; msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
+    if (qSlow > (st === "play" ? 3 : 1.5) && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 40; if (st === "play") msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
   }
   pose(now); update(dt); weather(dt, now); burstTick(dt); render(now);
 }
