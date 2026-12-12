@@ -458,9 +458,9 @@ function handlePose(res, now) {
     cal = "sample"; calT = now; calS = [];
   }
   if (cal === "sample") {
-    if (now - calT < 1200) { calS.push(f); msg("กำลังเก็บค่ายืนตรง..."); return; }
+    if (now - calT < 1200 || (calS.length < 4 && now - calT < 4000)) { calS.push(f); msg("กำลังเก็บค่ายืนตรง..."); return; }
     cal = "idle"; const n = calS.length, av = k => calS.reduce((a, q) => a + q[k], 0) / n;
-    if (n < 5 || av("shY") - av("nY") < .02) { msg("ปรับเทียบไม่สำเร็จ ลองใหม่", 1500); setTimeout(beginCalib, 1600); return; }
+    if (n < 3 || av("shY") - av("nY") < .02) { msg("ปรับเทียบไม่สำเร็จ\nให้เห็นหัวและไหล่ชัดเจน ยืนนิ่งๆ แล้วลองใหม่", 1800); setTimeout(retryCal, 1900); return; }
     base = { bx: av("bx"), nY: av("nY"), shY: av("shY"), sw: av("sw") };
     smDx = 0; smDrop = 0; upFrames = 0; laneState = 0;
     if (tutBase) { tutBase = false; tutStep = 0; showTut(); return; }
@@ -481,7 +481,7 @@ function handlePose(res, now) {
   if (st === "tut" && tutStep >= 0) tutCheck(now, upOn);
 }
 function pose(now) {
-  if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < Math.max(POSE_MS, ms * GAPM[qLevel])) return;
+  if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < (st === "play" ? Math.max(POSE_MS, ms * GAPM[qLevel]) : POSE_MS)) return;
   lastVT = vid.currentTime; lastPose = now;
   const t0 = performance.now(); let res;
   try { res = lm.detectForVideo(vid, t0); } catch (e) { return; }
@@ -516,6 +516,7 @@ function beginTut() {
   resetGame(); st = "tut"; tutOn = true; tutBase = true; tutStep = -1; tutOk = 0; cal = "count"; calSecs = 3; calT = performance.now(); calS = []; base = null;
   setQ(2); qSlow = 0; frameEma = 33; setPreview(true);
 }
+function retryCal() { cal = "count"; calT = performance.now(); calS = []; base = null; }
 function beginCalib() { resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
 async function init() {
   if (lm) return;
