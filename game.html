@@ -297,9 +297,9 @@ showSnd();
 const QR = [0, .5, 1], TREES = [8, 12, 18], GAPM = [2, 1.5, 0];
 // เกณฑ์ "ช้า": เวลาภาพล้วนๆ ต่อเฟรม (ไม่รวมเวลาจับท่าทาง) เกิน SLOW_G มิลลิวินาที หรือเวลาจับท่าทางต่อครั้งเกิน SLOW_MS
 const SLOW_G = 55, SLOW_MS = 130;
-let qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "", poseCost = 0, prevPoseCost = 0;
+let qForce = false, qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "", poseCost = 0, prevPoseCost = 0;
 function qInit() {
-  const p = new URLSearchParams(location.search).get("q"); if (p !== null && /^[0-2]$/.test(p)) return +p;
+  const p = new URLSearchParams(location.search).get("q"); if (p !== null && /^[0-2]$/.test(p)) { qForce = true; return +p; }
   try { const v = localStorage.getItem("rg_q"); if (v !== null && /^[0-2]$/.test(v)) return +v; } catch (e) {}
   const m = navigator.deviceMemory || 8, c = navigator.hardwareConcurrency || 8;
   return (m <= 4 || c <= 4) ? 1 : 2;
@@ -503,7 +503,7 @@ function showTut() {
   tutMsg = "ขั้นที่ " + (tutStep + 1) + "/" + TUT.length + "\n" + TUT[tutStep].t; msg(tutMsg);
 }
 function nextTut() { tutStep++; if (tutStep >= TUT.length) endTut(); else showTut(); }
-function endTut() { tutOn = false; $("skipBtn").hidden = true; try { localStorage.setItem("rg_tut", "1"); } catch (e) {} msg(""); beginCalib(); }
+function endTut() { tutOn = false; $("skipBtn").hidden = true; try { localStorage.setItem("rg_tut", "1"); } catch (e) {} msg(""); beginCalib(true); }
 function tutCheck(now, upOn) {
   if (tutOk) { if (now - tutOk >= 900) { tutOk = 0; nextTut(); } return; }
   const k = TUT[tutStep].k;
@@ -516,10 +516,10 @@ function tutCheck(now, upOn) {
 $("skipBtn").onclick = () => { tutOk = 0; nextTut(); };
 function beginTut() {
   resetGame(); st = "tut"; tutOn = true; tutBase = true; tutStep = -1; tutOk = 0; cal = "count"; calSecs = 3; calT = performance.now(); calS = []; base = null;
-  setQ(2); qSlow = 0; frameEma = 33; setPreview(true);
+  if (!qForce) setQ(2); qSlow = 0; frameEma = 33; setPreview(true);
 }
 function retryCal() { cal = "count"; calT = performance.now(); calS = []; base = null; }
-function beginCalib() { resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
+function beginCalib(keepQ) { if (!keepQ && !qForce) { setQ(2); qSlow = 0; frameEma = 33; } resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
 async function init() {
   if (lm) return;
   msg("กำลังโหลดโมเดล...");
@@ -541,7 +541,7 @@ let lastR = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   if (now - lastR < 30) return;
-  const rawDt = now - lastR, dt = Math.min(.1, rawDt / 1000); lastR = now;
+  const rawDt = now - lastR, dt = Math.min(.25, rawDt / 1000); lastR = now;
   const g = Math.max(0, rawDt - prevPoseCost);
   frameEma = frameEma * .9 + g * .1;
   if (st === "play" || st === "tut" || st === "calib") {
