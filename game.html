@@ -295,7 +295,9 @@ showSnd();
 
 /* ---------- auto quality (lower = lighter) ---------- */
 const QR = [0, .5, 1], TREES = [8, 12, 18], GAPM = [2, 1.5, 0];
-let qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "";
+// เกณฑ์ "ช้า": เวลาภาพล้วนๆ ต่อเฟรม (ไม่รวมเวลาจับท่าทาง) เกิน SLOW_G มิลลิวินาที หรือเวลาจับท่าทางต่อครั้งเกิน SLOW_MS
+const SLOW_G = 55, SLOW_MS = 130;
+let qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "", poseCost = 0, prevPoseCost = 0;
 function qInit() {
   const p = new URLSearchParams(location.search).get("q"); if (p !== null && /^[0-2]$/.test(p)) return +p;
   try { const v = localStorage.getItem("rg_q"); if (v !== null && /^[0-2]$/.test(v)) return +v; } catch (e) {}
@@ -485,8 +487,8 @@ function pose(now) {
   lastVT = vid.currentTime; lastPose = now;
   const t0 = performance.now(); let res;
   try { res = lm.detectForVideo(vid, t0); } catch (e) { return; }
-  const t1 = performance.now(); ms = ms ? ms * .9 + (t1 - t0) * .1 : t1 - t0; fpsC++;
-  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · Q${qLevel}`; }
+  const t1 = performance.now(); poseCost = t1 - t0; ms = ms ? ms * .9 + (t1 - t0) * .1 : t1 - t0; fpsC++;
+  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · G${frameEma.toFixed(0)} · Q${qLevel}`; }
   handlePose(res, t1);
 }
 const TUT = [{ k: "left", t: "เอียงตัวหรือก้าวไปทางซ้าย ←" }, { k: "right", t: "เอียงตัวหรือก้าวไปทางขวา →" }, { k: "up", t: "ชูมือสองข้างขึ้นเหนือหัว ↑" }, { k: "duck", t: "ก้มหัวลงต่ำ ↓" }];
@@ -539,13 +541,14 @@ let lastR = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   if (now - lastR < 30) return;
-  const dt = Math.min(.1, (now - lastR) / 1000); lastR = now;
-  frameEma = frameEma * .9 + dt * 100;
+  const rawDt = now - lastR, dt = Math.min(.1, rawDt / 1000); lastR = now;
+  const g = Math.max(0, rawDt - prevPoseCost);
+  frameEma = frameEma * .9 + g * .1;
   if (st === "play" || st === "tut" || st === "calib") {
-    if (frameEma > 70) qSlow += dt; else qSlow = Math.max(0, qSlow - dt);
-    if (qSlow > (st === "play" ? 3 : 1.5) && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 40; if (st === "play") msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
+    if (frameEma > SLOW_G || ms > SLOW_MS) qSlow += dt; else qSlow = Math.max(0, qSlow - dt);
+    if (qSlow > (st === "play" ? 3 : 1.5) && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 33; if (st === "play") msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
   }
-  pose(now); update(dt); weather(dt, now); burstTick(dt); render(now);
+  poseCost = 0; pose(now); prevPoseCost = poseCost; update(dt); weather(dt, now); burstTick(dt); render(now);
 }
 setQ(qInit()); resetGame(); requestAnimationFrame(loop);
 </script>
