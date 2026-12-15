@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;background:#0b1118;color:#fff;font-family:system-
 #h1{font-size:1.15rem;color:#ff5a6e;letter-spacing:2px;white-space:pre;line-height:1.2}
 #boltEl{position:fixed;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:3}
 #h2{font-size:.95rem}
-#pfps{position:fixed;left:10px;bottom:6px;z-index:5;font-size:.7rem;color:#9fb0c3}
+#pfps{position:fixed;left:10px;bottom:6px;z-index:5;font-size:.7rem;color:#9fb0c3;white-space:pre-line}
 #msgBox{white-space:pre-line;line-height:1.35;position:fixed;left:0;right:0;top:32%;text-align:center;z-index:6;font-size:1.7rem;font-weight:800;text-shadow:0 2px 6px #000;pointer-events:none;padding:0 12px}
 #warnBox{position:fixed;left:0;right:0;bottom:24px;text-align:center;z-index:6;font-weight:700;color:#ffb703;text-shadow:0 1px 3px #000}
 #flashEl{position:fixed;inset:0;background:#f00;opacity:0;pointer-events:none;z-index:4;transition:opacity .35s}
@@ -39,6 +39,12 @@ button:disabled{opacity:.5}
   <h1>วิ่งหนีซอมบี้</h1>
   <p>ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่<br>เอียงตัว/ก้าวซ้ายขวา = เปลี่ยนเลน<br>ยกมือสองข้าง = กระโดด · ก้มหัว = ก้มหลบ</p>
   <button id="goBtn">เริ่ม (เปิดกล้อง)</button><p id="errBox" style="color:#ff6b81"></p>
+</div>
+<div class="ov" id="menuOv" hidden>
+  <h1>พร้อมแล้ว!</h1>
+  <p>เครื่องนี้เคยเล่นแล้ว เลือกได้เลย<br>การฝึกช่วยให้เกมลื่นขึ้นและเหมาะกับเครื่อง</p>
+  <button id="prBtn">ฝึกซ้อมก่อน (ประมาณ 30 วินาที)</button>
+  <button id="realBtn" style="background:#33415c;color:#fff">เข้าเกมจริงเลย</button>
 </div>
 <div class="ov" id="endOv" hidden></div>
 
@@ -266,6 +272,10 @@ function say(t) {
   if (!sndOn || !("speechSynthesis" in window)) return;
   try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "en-US"; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {}
 }
+function warmAudio() {
+  tone(440, 0, .03, "sine", .0002);
+  if ("speechSynthesis" in window) { try { const u = new SpeechSynthesisUtterance("."); u.volume = 0; u.lang = "en-US"; speechSynthesis.speak(u); } catch (e) {} }
+}
 let amb = null, ambR = 0, ambW = 0;
 function ambSet(r, w) {
   ambR = r; ambW = w; if (!AC) return;
@@ -297,12 +307,40 @@ showSnd();
 const QR = [0, .5, 1], TREES = [8, 12, 18], GAPM = [2, 1.5, 0];
 // เกณฑ์ "ช้า": เวลาภาพล้วนๆ ต่อเฟรม (ไม่รวมเวลาจับท่าทาง) เกิน SLOW_G มิลลิวินาที หรือเวลาจับท่าทางต่อครั้งเกิน SLOW_MS
 const SLOW_G = 55, SLOW_MS = 130;
-let qForce = false, qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "", poseCost = 0, prevPoseCost = 0;
+let tPlay = 0, qForce = false, qLevel = 2, qSlow = 0, frameEma = 33, lastH1 = "", lastH2 = "", poseCost = 0, prevPoseCost = 0;
 function qInit() {
   const p = new URLSearchParams(location.search).get("q"); if (p !== null && /^[0-2]$/.test(p)) { qForce = true; return +p; }
   try { const v = localStorage.getItem("rg_q"); if (v !== null && /^[0-2]$/.test(v)) return +v; } catch (e) {}
   const m = navigator.deviceMemory || 8, c = navigator.hardwareConcurrency || 8;
   return (m <= 4 || c <= 4) ? 1 : 2;
+}
+const gBuf = [], pBuf = [], qLog = [];
+let badT = 0, goodT = 0, lastChange = 0, noUp = false, upBan = 0;
+const med = a => { if (a.length < 8) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+function qChange(l, why) {
+  qLog.push("Q" + qLevel + "→Q" + l + " " + why); if (qLog.length > 3) qLog.shift();
+  lastChange = performance.now(); setQ(l);
+}
+function autoQ() {
+  if (qForce) return;
+  const gm = med(gBuf) || frameEma, pm = med(pBuf) || ms;
+  const bad = gm > SLOW_G || pm > SLOW_MS, worse = gm > SLOW_G * 1.5 || pm > SLOW_MS * 1.4;
+  qLog.length = 0; badT = goodT = 0; noUp = false; upBan = 0;
+  qChange(worse ? 0 : bad ? 1 : 2, "เริ่ม G" + (gm | 0) + " P" + (pm | 0));
+  gBuf.length = 0; pBuf.length = 0;
+}
+function qTick(dt) {
+  if (qForce) return;
+  const now = performance.now(), gm = med(gBuf), pm = med(pBuf);
+  if (!gm || !pm) return;
+  const bad = gm > SLOW_G || pm > SLOW_MS, good = gm < SLOW_G * .75 && pm < SLOW_MS * .8;
+  badT = bad ? badT + dt : 0; goodT = good ? goodT + dt : 0;
+  if (badT > 4 && qLevel > 0 && now - lastChange > 4000) {
+    if (pm > SLOW_MS) noUp = true; else upBan = now + 30000;
+    qChange(qLevel - 1, "ช้า G" + (gm | 0) + " P" + (pm | 0)); badT = 0; msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500);
+  } else if (goodT > 6 && qLevel < 2 && !noUp && now > upBan && now - lastChange > 8000) {
+    qChange(qLevel + 1, "ลื่น G" + (gm | 0) + " P" + (pm | 0)); goodT = 0;
+  }
 }
 function setQ(l) {
   qLevel = l; renderer.setPixelRatio(l === 2 ? Math.min(devicePixelRatio, 1.5) : l === 1 ? 1 : .75); resize();
@@ -350,9 +388,9 @@ function spawn(o) {
   else m = gateMesh(o.n);
   o.mesh = m; scene.add(m);
 }
-function kill(o) { o.done = true; if (o.mesh) { scene.remove(o.mesh); o.mesh = null; } }
+function kill(o) { o.done = true; if (o.prac && o.ps === pracStep) pracGot++; if (o.mesh) { scene.remove(o.mesh); o.mesh = null; } }
 function hit(o) {
-  o.done = true; if (inv > 0) return;
+  o.done = true; if (st === "prac") { o.failed = true; return; } if (inv > 0) return;
   lapHit = true; hearts--; inv = 1.5; SFX.hit(o.k); const f = $("flashEl"); f.style.transition = "none"; f.style.opacity = .45; requestAnimationFrame(() => { f.style.transition = "opacity .35s"; f.style.opacity = 0; });
   if (hearts <= 0) endGame(false);
 }
@@ -371,12 +409,13 @@ function endGame(finished) {
     <tr><td>เหรียญพื้น</td><td>${cG}</td></tr><tr><td>เหรียญลอย</td><td>${cA}</td></tr>${hFull ? `<tr><td>หัวใจโบนัส (หัวใจเต็ม) ${hFull} ดวง</td><td>+${hFull * HEART_PTS}</td></tr>` : ""}
     <tr><td>รอบที่ผ่าน</td><td>${done} / ${MAXLAP}</td></tr>${cleanN ? `<tr><td>โบนัสไม่โดนชน (${cleanN} ด่าน)</td><td>+${cleanN * CLEAN_PTS}</td></tr>` : ""}
     ${finished ? `<tr><td>โบนัสหัวใจ (${hearts} ดวง)</td><td>+${bonus}</td></tr>` : ""}
-    <tr><td>คะแนนรวม</td><td>${score}</td></tr></table><button id="again">เล่นอีกครั้ง</button>`;
+    <tr><td>คะแนนรวม</td><td>${score}</td></tr></table><div><button id="again">เล่นอีกครั้ง</button> <button id="prac2" style="background:#33415c;color:#fff">ฝึกซ้อม</button></div>`;
   e.hidden = false; $("again").onclick = () => { e.hidden = true; beginCalib(); };
+  $("prac2").onclick = () => { e.hidden = true; beginTut(); };
 }
 
 function update(dt) {
-  if (st !== "play") return;
+  if (st !== "play" && st !== "prac") return;
   const prev = s;
   speed += (tSpeed - speed) * Math.min(1, dt * 1.5); s += speed * dt;
   px += (laneState * LANE - px) * Math.min(1, dt * 12);
@@ -387,11 +426,11 @@ function update(dt) {
   hero.position.set(px, y, 0); hero.scale.y = duck ? .55 : 1;
   inv -= dt; dz.visible = inv > 0;
   if (inv > 0) { const tt = performance.now() / 1000; dz.children.forEach((m, i) => { const a = tt * 7 + i * Math.PI / 2; m.position.set(Math.cos(a) * .55, 2.5 + Math.sin(tt * 10 + i) * .05, Math.sin(a) * .55); m.rotation.z = tt * 5; }); }
-  while (lapD < s + 500) genNext();
+  if (st === "play") while (lapD < s + 500) genNext();
   while (course[ci] && course[ci].d - s < 110) { spawn(course[ci]); active.push(course[ci]); ci++; }
   const lane = Math.round(px / LANE);
   for (const o of active) {
-    if (o.done || st !== "play") continue;
+    if (o.done || (st !== "play" && st !== "prac")) continue;
     const lo = o.k === "L" ? 1.3 : o.k === "B" ? 0 : .9, hi = o.k === "L" ? 1.3 : o.k === "B" ? o.len : .9;
     const inZ = prev <= o.d + hi && s >= o.d - lo;
     if (o.k === "Z") { if (inZ && o.lanes.includes(lane)) hit(o); }
@@ -404,6 +443,7 @@ function update(dt) {
       kill(o);
     }
   }
+  if (st === "prac") pracTick(performance.now());
   active = active.filter(o => { if (o.done && !o.mesh) return false; if (o.d + (o.len || 0) - s < -8) { if (o.mesh) scene.remove(o.mesh); return false; } return true; });
 }
 function render(now) {
@@ -465,7 +505,8 @@ function handlePose(res, now) {
     if (n < 3 || av("shY") - av("nY") < .02) { msg("ปรับเทียบไม่สำเร็จ\nให้เห็นหัวและไหล่ชัดเจน ยืนนิ่งๆ แล้วลองใหม่", 1800); setTimeout(retryCal, 1900); return; }
     base = { bx: av("bx"), nY: av("nY"), shY: av("shY"), sw: av("sw") };
     smDx = 0; smDrop = 0; upFrames = 0; laneState = 0;
-    if (tutBase) { tutBase = false; tutStep = 0; showTut(); return; }
+    if (tutBase) { tutBase = false; pracStart(); return; }
+    autoQ(); qSlow = 0; tPlay = performance.now();
     st = "play"; setPreview(false); msg("เริ่ม!", 900); return;
   }
   if (!base) return;
@@ -478,17 +519,16 @@ function handlePose(res, now) {
   const wOk = (L[15].visibility ?? 1) > .3 && (L[16].visibility ?? 1) > .3;
   const up = wOk ? Math.min((L[0].y - L[15].y) / f.sw, (L[0].y - L[16].y) / f.sw) : -9;
   upFrames = up > TH.up ? upFrames + 1 : 0; if (upFrames >= 2) upAt = now;
-  const upOn = now - upAt < 350; if (upOn && !prevUp && st === "play") jumpReq = true; prevUp = upOn;
+  const upOn = now - upAt < 350; if (upOn && !prevUp && (st === "play" || st === "prac")) jumpReq = true; prevUp = upOn;
   if (smDrop > TH.duck) duckAt = now;
-  if (st === "tut" && tutStep >= 0) tutCheck(now, upOn);
 }
 function pose(now) {
   if (!lm || vid.readyState < 2 || vid.currentTime === lastVT || now - lastPose < (st === "play" ? Math.max(POSE_MS, ms * GAPM[qLevel]) : POSE_MS)) return;
   lastVT = vid.currentTime; lastPose = now;
   const t0 = performance.now(); let res;
   try { res = lm.detectForVideo(vid, t0); } catch (e) { return; }
-  const t1 = performance.now(); poseCost = t1 - t0; ms = ms ? ms * .9 + (t1 - t0) * .1 : t1 - t0; fpsC++;
-  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · G${frameEma.toFixed(0)} · Q${qLevel}`; }
+  const t1 = performance.now(); poseCost = t1 - t0; if (poseCost < 600) { pBuf.push(poseCost); if (pBuf.length > 12) pBuf.shift(); } ms = ms ? ms * .9 + (t1 - t0) * .1 : t1 - t0; fpsC++;
+  if (t1 - fpsT >= 1000) { fps = fpsC * 1000 / (t1 - fpsT); fpsC = 0; fpsT = t1; $("pfps").textContent = `pose ${fps.toFixed(0)}/s · ${ms.toFixed(0)}ms · G${frameEma.toFixed(0)} · Q${qLevel}${qLog.length ? "\n" + qLog.join(" | ") : ""}`; }
   handlePose(res, t1);
 }
 const TUT = [{ k: "left", t: "เอียงตัวหรือก้าวไปทางซ้าย ←" }, { k: "right", t: "เอียงตัวหรือก้าวไปทางขวา →" }, { k: "up", t: "ชูมือสองข้างขึ้นเหนือหัว ↑" }, { k: "duck", t: "ก้มหัวลงต่ำ ↓" }];
@@ -513,10 +553,49 @@ function tutCheck(now, upOn) {
   if (now - tutT > 8000 && !tutHint) { tutHint = true; msg(tutMsg + "\nลองขยับให้มากขึ้น หรือถอยห่างกล้องอีกนิด"); }
   if (now - tutT > 12000) $("skipBtn").hidden = false;
 }
-$("skipBtn").onclick = () => { tutOk = 0; nextTut(); };
+$("skipBtn").onclick = () => { if (st === "prac") pracNext(); };
 function beginTut() {
   resetGame(); st = "tut"; tutOn = true; tutBase = true; tutStep = -1; tutOk = 0; cal = "count"; calSecs = 3; calT = performance.now(); calS = []; base = null;
   if (!qForce) setQ(2); qSlow = 0; frameEma = 33; setPreview(true);
+}
+/* ---------- practice (real scene, slow, no penalty) ---------- */
+const PRAC = [
+  { k: "L", t: "เอียงตัวหรือก้าวไปทางซ้าย\nเก็บเหรียญ ←" },
+  { k: "R", t: "เอียงตัวหรือก้าวไปทางขวา\nเก็บเหรียญ →" },
+  { k: "J", t: "ยกมือสองข้างกระโดด\nข้ามสะพานขาด ↑" },
+  { k: "D", t: "ก้มหัวลงต่ำ\nหลบขอนไม้ ↓" },
+  { k: "H", t: "เดินไปเก็บหัวใจ ♥" }
+];
+let pracStep = -1, pracTry = 0, pracGot = 0, pracOk = 0, pracItems = [], pracT = 0, pracWait = false;
+function pracBegin() {
+  const k = PRAC[pracStep].k, d0 = s + 22, it = [];
+  if (k === "L" || k === "R") { const ln = k === "L" ? -1 : 1; for (let j = 0; j < 5; j++) it.push({ k: "coin", d: d0 + j * 2, lane: ln, air: false }); }
+  else if (k === "J") { it.push({ k: "B", d: d0, len: 2.4 }); for (let j = 0; j < 3; j++) it.push({ k: "coin", d: d0 + .4 + j * .7, lane: 0, air: true }); }
+  else if (k === "D") it.push({ k: "L", d: d0 });
+  else it.push({ k: "heart", d: d0, lane: Math.random() < .5 ? -1 : 1, air: false });
+  it.sort((a, b) => a.d - b.d); it.forEach(o => { o.prac = 1; o.ps = pracStep; course.push(o); });
+  pracItems = it; pracGot = 0; pracOk = 0; pracWait = false; pracT = performance.now();
+  $("skipBtn").hidden = true; msg("ขั้นที่ " + (pracStep + 1) + "/" + PRAC.length + "\n" + PRAC[pracStep].t);
+}
+function pracNext() { pracStep++; pracTry = 0; pracWait = false; if (pracStep >= PRAC.length) pracFinish(); else pracBegin(); }
+function pracFinish() {
+  $("skipBtn").hidden = true; tutOn = false; st = "idle"; msg("เก่งมาก! พร้อมเล่นจริงแล้ว", 1400);
+  try { localStorage.setItem("rg_tut", "1"); } catch (e) {}
+  setTimeout(() => beginCalib(true), 1500);
+}
+function pracTick(now) {
+  if (pracWait) return;
+  if (pracOk) { if (now - pracOk > 900) { pracOk = 0; pracNext(); } return; }
+  const k = PRAC[pracStep].k, it0 = pracItems[0], last = pracItems[pracItems.length - 1];
+  const ok = (k === "L" || k === "R") ? pracGot >= 2 : k === "H" ? pracGot >= 1 : (s > it0.d + (it0.len || 0) + 1.5 && !it0.failed);
+  if (ok) { pracOk = now; msg("โอเค ✓"); SFX.coin(false); return; }
+  if (s > last.d + 3) {
+    if (++pracTry >= 3) pracNext();
+    else { pracWait = true; msg("ลองอีกครั้ง"); setTimeout(() => { if (st === "prac" && pracWait) pracBegin(); }, 700); }
+  } else if (now - pracT > 20000) $("skipBtn").hidden = false;
+}
+function pracStart() {
+  resetGame(); course.length = 0; ci = 0; st = "prac"; speed = 7; tSpeed = 7; pracStep = 0; pracTry = 0; setPreview(false); pracBegin();
 }
 function retryCal() { cal = "count"; calT = performance.now(); calS = []; base = null; }
 function beginCalib(keepQ) { if (!keepQ && !qForce) { setQ(2); qSlow = 0; frameEma = 33; } resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
@@ -528,14 +607,20 @@ async function init() {
   try { lm = await PoseLandmarker.createFromOptions(fs, o("GPU")); } catch (e) { lm = await PoseLandmarker.createFromOptions(fs, o("CPU")); }
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: qLevel < 2 ? 320 : 480 }, height: { ideal: qLevel < 2 ? 240 : 360 } }, audio: false });
   vid.srcObject = stream; await vid.play(); sk.width = vid.videoWidth; sk.height = vid.videoHeight;
+  msg("กำลังเตรียมระบบ...");
+  for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 60)); try { lm.detectForVideo(vid, performance.now()); } catch (e) {} }
+  ms = 0;
   try { wl = await navigator.wakeLock.request("screen"); } catch (e) {}
   msg("");
 }
 $("goBtn").onclick = async () => {
-  audioInit(); $("errBox").textContent = ""; $("goBtn").disabled = true;
+  audioInit(); warmAudio(); $("errBox").textContent = ""; $("goBtn").disabled = true;
   try { await init(); } catch (e) { msg(""); $("errBox").textContent = "เริ่มไม่ได้: " + (e.message || e); $("goBtn").disabled = false; return; }
-  $("startOv").hidden = true; if (needTut()) beginTut(); else beginCalib();
+  $("startOv").hidden = true; if (needTut()) beginTut(); else $("menuOv").hidden = false;
 };
+
+$("prBtn").onclick = () => { $("menuOv").hidden = true; beginTut(); };
+$("realBtn").onclick = () => { $("menuOv").hidden = true; beginCalib(); };
 
 let lastR = 0;
 function loop(now) {
@@ -544,10 +629,8 @@ function loop(now) {
   const rawDt = now - lastR, dt = Math.min(.25, rawDt / 1000); lastR = now;
   const g = Math.max(0, rawDt - prevPoseCost);
   frameEma = frameEma * .9 + g * .1;
-  if (st === "play" || st === "tut" || st === "calib") {
-    if (frameEma > SLOW_G || ms > SLOW_MS) qSlow += dt; else qSlow = Math.max(0, qSlow - dt);
-    if (qSlow > (st === "play" ? 3 : 1.5) && qLevel > 0) { setQ(qLevel - 1); qSlow = 0; frameEma = 33; if (st === "play") msg("ปรับภาพให้เบาลงอัตโนมัติ", 1500); }
-  }
+  if (rawDt < 400) { gBuf.push(g); if (gBuf.length > 24) gBuf.shift(); }
+  if (st === "play" && performance.now() - tPlay > 6000) qTick(dt);
   poseCost = 0; pose(now); prevPoseCost = poseCost; update(dt); weather(dt, now); burstTick(dt); render(now);
 }
 setQ(qInit()); resetGame(); requestAnimationFrame(loop);
