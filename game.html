@@ -25,6 +25,11 @@ html,body{margin:0;height:100%;background:#0b1118;color:#fff;font-family:system-
 .ov td+td{text-align:right;font-weight:700}
 button{font:inherit;padding:12px 22px;border:0;border-radius:10px;background:#2ec4b6;color:#06231f;font-weight:800;font-size:1.05rem;margin-top:12px}
 button:disabled{opacity:.5}
+.spin{width:44px;height:44px;border:5px solid #33415c;border-top-color:#2ec4b6;border-radius:50%;animation:sp 1s linear infinite;margin:12px auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+#ldStep{font-weight:700;font-size:1.05rem;margin:4px 0}
+#ldHint{color:#ffd34d;min-height:1.4em;margin:2px 0}
+#errBox{white-space:pre-line;max-width:420px}
 #sndBtn{position:fixed;right:10px;bottom:10px;z-index:7;width:44px;height:44px;border-radius:50%;padding:0;margin:0;font-size:1.3rem;background:rgba(0,0,0,.45);color:#fff;border:1px solid #33415c}
 #vid.pv{inset:auto;left:10px;bottom:60px;width:min(44vw,190px);height:auto;opacity:1;z-index:5;transform:scaleX(-1);border:2px solid #2ec4b6;border-radius:8px}
 #skipBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:70px;z-index:8;margin:0;background:#33415c;color:#fff}
@@ -38,7 +43,14 @@ button:disabled{opacity:.5}
 <div class="ov" id="startOv">
   <h1>วิ่งหนีซอมบี้</h1>
   <p>ยืนห่างกล้องประมาณ 1 เมตร ให้เห็นหัวและไหล่<br>เอียงตัว/ก้าวซ้ายขวา = เปลี่ยนเลน<br>ยกมือสองข้าง = กระโดด · ก้มหัว = ก้มหลบ</p>
-  <button id="goBtn">เริ่ม (เปิดกล้อง)</button><p id="errBox" style="color:#ff6b81"></p>
+  <button id="goBtn">เริ่ม (เปิดกล้อง)</button>
+  <p id="preSt" style="color:#9fb0c3;font-size:.85rem;margin:6px 0 0">กำลังเตรียมระบบเบื้องหลัง...</p>
+  <div id="ldBox" hidden>
+    <div class="spin"></div>
+    <p id="ldStep"></p><p id="ldHint"></p>
+    <p id="ldSlow" hidden>ใช้เวลานานกว่าปกติ ตรวจสอบอินเทอร์เน็ตหรือรอต่ออีกสักครู่<br><button id="ldRetry" style="background:#33415c;color:#fff">ลองใหม่</button></p>
+  </div>
+  <p id="errBox" style="color:#ff6b81"></p>
 </div>
 <div class="ov" id="menuOv" hidden>
   <h1>พร้อมแล้ว!</h1>
@@ -599,25 +611,60 @@ function pracStart() {
 }
 function retryCal() { cal = "count"; calT = performance.now(); calS = []; base = null; }
 function beginCalib(keepQ) { if (!keepQ && !qForce) { setQ(2); qSlow = 0; frameEma = 33; } resetGame(); st = "calib"; cal = "count"; calSecs = 5; calT = performance.now(); calS = []; base = null; tutBase = false; setPreview(true); }
+let lmP = null;
+function setPre(t) { const e = $("preSt"); if (e) e.textContent = t; }
+function loadModel() {
+  if (lm) return Promise.resolve();
+  if (!lmP) {
+    lmP = (async () => {
+      const fs = await FilesetResolver.forVisionTasks(WASM);
+      const o = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numPoses: 3 });
+      try { lm = await PoseLandmarker.createFromOptions(fs, o("GPU")); } catch (e) { lm = await PoseLandmarker.createFromOptions(fs, o("CPU")); }
+    })();
+    lmP.then(() => setPre("ระบบพร้อมแล้ว ✓"), () => { lmP = null; setPre("โหลดระบบไม่สำเร็จ (ตรวจสอบอินเทอร์เน็ต)"); });
+  }
+  return lmP;
+}
+function openCam() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new TypeError("nomedia"));
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: qLevel < 2 ? 320 : 480 }, height: { ideal: qLevel < 2 ? 240 : 360 } }, audio: false });
+}
+function ldStage(n, t, hint) { $("ldStep").textContent = "ขั้นที่ " + n + "/3 " + t; $("ldHint").textContent = hint || ""; }
+function friendlyErr(e) {
+  const n = (e && e.name) || "", m = (e && e.message) || String(e);
+  if (n === "NotAllowedError" || n === "PermissionDeniedError" || n === "SecurityError") return "ไม่ได้รับอนุญาตให้ใช้กล้อง\nกดไอคอนข้างช่องที่อยู่เว็บ (กล้อง/แม่กุญแจ) แล้วเลือก \"อนุญาต\" จากนั้นกด ลองใหม่";
+  if (n === "NotFoundError" || n === "OverconstrainedError") return "ไม่พบกล้องที่ใช้ได้บนเครื่องนี้";
+  if (n === "NotReadableError" || n === "AbortError") return "เปิดกล้องไม่ได้ อาจมีแอปอื่นใช้กล้องอยู่ ปิดแอปนั้นแล้วกด ลองใหม่";
+  if (m === "nomedia" || (n === "TypeError" && /mediaDevices/.test(m))) return "เบราว์เซอร์นี้เปิดกล้องไม่ได้ กรุณาเปิดด้วย Chrome หรือ Safari โดยตรง";
+  return "เริ่มไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วกด ลองใหม่\n(" + m + ")";
+}
 async function init() {
-  if (lm) return;
-  msg("กำลังโหลดโมเดล...");
-  const fs = await FilesetResolver.forVisionTasks(WASM);
-  const o = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numPoses: 3 });
-  try { lm = await PoseLandmarker.createFromOptions(fs, o("GPU")); } catch (e) { lm = await PoseLandmarker.createFromOptions(fs, o("CPU")); }
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: qLevel < 2 ? 320 : 480 }, height: { ideal: qLevel < 2 ? 240 : 360 } }, audio: false });
-  vid.srcObject = stream; await vid.play(); sk.width = vid.videoWidth; sk.height = vid.videoHeight;
-  msg("กำลังเตรียมระบบ...");
-  for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 60)); try { lm.detectForVideo(vid, performance.now()); } catch (e) {} }
-  ms = 0;
-  try { wl = await navigator.wakeLock.request("screen"); } catch (e) {}
-  msg("");
+  if (lm && vid.srcObject) return;
+  let camStream = null;
+  try {
+    ldStage(1, "กำลังเปิดกล้องและโหลดระบบ", "ถ้ามีหน้าต่างขอใช้กล้อง ให้กด \"อนุญาต\"");
+    const camP = openCam().then(s => (camStream = s)); camP.catch(() => {});
+    const loadP = loadModel(); loadP.catch(() => {});
+    await Promise.all([loadP, camP]);
+    ldStage(2, "กำลังเริ่มกล้อง", "");
+    vid.srcObject = camStream; await vid.play(); sk.width = vid.videoWidth; sk.height = vid.videoHeight;
+    ldStage(3, "กำลังเตรียมความพร้อม", "อีกสักครู่");
+    for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 60)); try { lm.detectForVideo(vid, performance.now()); } catch (e) {} }
+    ms = 0;
+    try { wl = await navigator.wakeLock.request("screen"); } catch (e) {}
+  } catch (e) {
+    if (camStream && !vid.srcObject) camStream.getTracks().forEach(t => t.stop());
+    throw e;
+  }
 }
 $("goBtn").onclick = async () => {
-  audioInit(); warmAudio(); $("errBox").textContent = ""; $("goBtn").disabled = true;
-  try { await init(); } catch (e) { msg(""); $("errBox").textContent = "เริ่มไม่ได้: " + (e.message || e); $("goBtn").disabled = false; return; }
-  $("startOv").hidden = true; if (needTut()) beginTut(); else $("menuOv").hidden = false;
+  audioInit(); warmAudio(); $("errBox").textContent = ""; $("goBtn").hidden = true; $("preSt").hidden = true; $("ldBox").hidden = false; $("ldSlow").hidden = true;
+  const tmo = setTimeout(() => { $("ldSlow").hidden = false; }, 20000);
+  try { await init(); }
+  catch (e) { clearTimeout(tmo); $("ldBox").hidden = true; $("errBox").textContent = friendlyErr(e); $("goBtn").textContent = "ลองใหม่"; $("goBtn").hidden = false; return; }
+  clearTimeout(tmo); $("ldBox").hidden = true; $("startOv").hidden = true; if (needTut()) beginTut(); else $("menuOv").hidden = false;
 };
+$("ldRetry").onclick = () => location.reload();
 
 $("prBtn").onclick = () => { $("menuOv").hidden = true; beginTut(); };
 $("realBtn").onclick = () => { $("menuOv").hidden = true; beginCalib(); };
@@ -633,7 +680,7 @@ function loop(now) {
   if (st === "play" && performance.now() - tPlay > 6000) qTick(dt);
   poseCost = 0; pose(now); prevPoseCost = poseCost; update(dt); weather(dt, now); burstTick(dt); render(now);
 }
-setQ(qInit()); resetGame(); requestAnimationFrame(loop);
+setQ(qInit()); resetGame(); requestAnimationFrame(loop); loadModel().catch(() => {});
 </script>
 </body>
 </html>
